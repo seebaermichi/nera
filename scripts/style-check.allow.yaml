@@ -69,3 +69,11 @@
   repo: (fleet)
   item: parsePage
   reason: core's parsePage renders the page body with markdown-it, which plugin-utils does not carry; the shared part (splitFrontmatter, FRONTMATTER_OPTIONS) already comes from plugin-utils
+- check: identical
+  repo: nera-cli
+  item: eslint.config.js
+  reason: the CLI lints with the @nera-static/stan editor export (D5), like core and validate; the fleet majority still has the pre-stan config until each repo moves to nera-stan
+- check: identical
+  repo: nera-cli
+  item: .github/dependabot.yml
+  reason: the declared nera-stan variant chokidar-major — chokidar 6 needs Node >= 22.22, above the CLI's engines floor (>=22.12.0); lifted together with the floor
