@@ -61,6 +61,10 @@
   repo: generator
   item: eslint.config.js
   reason: core lints with the @nera-static/stan editor export (D5), like templates/common; the fleet majority still has the pre-stan config until each repo moves to nera-stan
+- check: identical
+  repo: nera-validate
+  item: eslint.config.js
+  reason: validate lints with the @nera-static/stan editor export (D5), like core and templates/common; the fleet majority still has the pre-stan config until each repo moves to nera-stan
 - check: helpers
   repo: (fleet)
   item: parsePage
