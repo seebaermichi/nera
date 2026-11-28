@@ -77,3 +77,7 @@
   repo: nera-cli
   item: .github/dependabot.yml
   reason: the declared nera-stan variant chokidar-major — chokidar 6 needs Node >= 22.22, above the CLI's engines floor (>=22.12.0); lifted together with the floor
+- check: identical
+  repo: nera-mcp
+  item: .github/workflows/publish.yml
+  reason: the declared nera-stan variant desktop-release — besides the npm publish, a release job packs the .mcpb Desktop extension and attaches it to the GitHub release
