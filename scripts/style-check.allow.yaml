@@ -81,3 +81,11 @@
   repo: nera-mcp
   item: .github/workflows/publish.yml
   reason: the declared nera-stan variant desktop-release — besides the npm publish, a release job packs the .mcpb Desktop extension and attaches it to the GitHub release
+- check: helpers
+  repo: (fleet)
+  item: escapeHtml
+  reason: the browser side in nera-plugin-search's assets/search.js, a classic script that cannot import plugin-utils; its test/client-helpers.test.js holds it to plugin-utils' output. The starter and nera-website copies of search.js go when they move to plugin-search 3, which ships the script via getAssets
+- check: helpers
+  repo: (fleet)
+  item: escapeRegExp
+  reason: the browser side in nera-plugin-search's assets/search.js, a classic script that cannot import plugin-utils; its test/client-helpers.test.js holds it to plugin-utils' output. The starter and nera-website copies of search.js go when they move to plugin-search 3, which ships the script via getAssets
