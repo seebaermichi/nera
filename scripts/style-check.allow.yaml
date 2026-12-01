@@ -34,10 +34,6 @@
   item: /skills
   reason: written by prepack (scripts/sync-skill.js) and shipped through `files`, never committed
 - check: gitignore
-  repo: nera-plugin-simple-page-list
-  item: test-temp
-  reason: the publish-template test writes its throwaway site into test-temp/
-- check: gitignore
   repo: nera-website
   item: .theme-demos
   reason: the theme demo sites scripts/theme-demos.js builds for deploy.yml, never committed
