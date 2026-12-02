@@ -53,6 +53,14 @@
   repo: nera-theme-blog
   item: test/helpers/html.js
   reason: the HTML readers come from @nera-static/test-utils, like theme-example; the other themes drop their copy when they move to it
+- check: identical
+  repo: nera-theme-business
+  item: eslint.config.js
+  reason: the theme lints with the @nera-static/stan editor export (D5), like theme-example and theme-blog; the other themes keep the pre-stan config until each moves to nera-stan
+- check: identical
+  repo: nera-theme-business
+  item: test/helpers/html.js
+  reason: the HTML readers come from @nera-static/test-utils, like theme-example and theme-blog; the other themes drop their copy when they move to it
 - check: templates
   repo: templates/common
   item: eslint.config.js
