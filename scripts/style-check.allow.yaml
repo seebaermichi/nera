@@ -37,22 +37,6 @@
   repo: nera-website
   item: .theme-demos
   reason: the theme demo sites scripts/theme-demos.js builds for deploy.yml, never committed
-- check: identical
-  repo: nera-theme-example
-  item: test/helpers/html.js
-  reason: the HTML readers come from @nera-static/test-utils; the other themes drop their copy when they move to it
-- check: identical
-  repo: nera-theme-blog
-  item: test/helpers/html.js
-  reason: the HTML readers come from @nera-static/test-utils, like theme-example; the other themes drop their copy when they move to it
-- check: identical
-  repo: nera-theme-business
-  item: test/helpers/html.js
-  reason: the HTML readers come from @nera-static/test-utils, like theme-example and theme-blog; the other themes drop their copy when they move to it
-- check: identical
-  repo: nera-theme-stack
-  item: test/helpers/html.js
-  reason: the HTML readers come from @nera-static/test-utils, like theme-example, theme-blog and theme-business; the other themes drop their copy when they move to it
 - check: templates
   repo: templates/common
   item: eslint.config.js
@@ -83,6 +67,10 @@
   reason: the declared nera-stan variant desktop-release — besides the npm publish, a release job packs the .mcpb Desktop extension and attaches it to the GitHub release
 - check: identical
   repo: nera-theme-ansitz
+  item: .github/workflows/publish.yml
+  reason: the declared nera-stan variant image-cache — an actions/cache step for plugin-images' .nera-cache of the fixture's photographs, which take minutes to encode cold
+- check: identical
+  repo: nera-theme-umwege
   item: .github/workflows/publish.yml
   reason: the declared nera-stan variant image-cache — an actions/cache step for plugin-images' .nera-cache of the fixture's photographs, which take minutes to encode cold
 - check: helpers
