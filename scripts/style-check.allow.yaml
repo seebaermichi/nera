@@ -89,3 +89,7 @@
   repo: nera-starter-blog
   item: eslint.config.js
   reason: the second starter on nera-stan, like nera-starter-blank; removed with it by the starter that makes the stan config the majority
+- check: identical
+  repo: nera-starter-business
+  item: eslint.config.js
+  reason: the third starter on nera-stan, like nera-starter-blank; removed with it by the starter that makes the stan config the majority
