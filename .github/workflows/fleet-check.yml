@@ -7,10 +7,11 @@ name: Fleet check
 # and are skipped here;
 # run scripts/fleet-check.sh locally (logged in to gh) for the full check.
 #
-# A second job step runs scripts/style-check.js over a fresh clone of the public
-# fleet and writes its report (handwriting drift across repos, roadmap "One
-# handwriting") to the run summary. It is report only: it never fails the run,
-# and it runs whether or not the fleet check found a gap.
+# A second step runs scripts/style-check.js over a fresh clone of the public fleet
+# (roadmap "One handwriting"): helpers copied instead of imported from plugin-utils,
+# files that must be identical, copied plugin views, nera-stan in every repo and the
+# per-repo hygiene. Any gap fails the run too, and its report goes to the run summary.
+# It runs whether or not the fleet check found a gap, so one never hides the other.
 
 on:
     schedule:
@@ -33,21 +34,17 @@ jobs:
               env:
                   GH_TOKEN: ${{ github.token }}
 
-            # Everything below is report only: `if: always()` runs it after a failed
-            # fleet check too, and `continue-on-error` keeps any failure of its own
-            # (setup, listing, clone, the script) from failing the run or hiding the
-            # fleet check's result, which alone decides the job's outcome.
             - name: Use Node.js 22
               if: always()
-              continue-on-error: true
               uses: actions/setup-node@v7
               with:
                   node-version: 22
                   cache: 'npm'
 
-            - name: Report handwriting drift (style-check)
+            # npm ci installs the generator's nera-stan, which checks every clone; the
+            # clones need no node_modules of their own.
+            - name: Check the handwriting (style-check)
               if: always()
-              continue-on-error: true
               env:
                   GH_TOKEN: ${{ github.token }}
               run: |
@@ -55,8 +52,8 @@ jobs:
                   ws=$(mktemp -d)
                   # The same listing filter as fleet-check.sh, minus .github (no package).
                   if ! repos=$(gh api 'users/seebaermichi/repos?per_page=100&type=owner' --jq '.[] | select(.archived | not) | select(.fork | not) | select(.private | not) | .name | select(test("^nera"))'); then
-                      echo 'style-check: could not list the repos of seebaermichi, no report this week' | tee -a "$GITHUB_STEP_SUMMARY"
-                      exit 0
+                      echo 'style-check: could not list the repos of seebaermichi' | tee -a "$GITHUB_STEP_SUMMARY"
+                      exit 1
                   fi
                   failed=()
                   for r in $repos; do
@@ -66,6 +63,8 @@ jobs:
                       git clone --quiet --filter=blob:none "https://github.com/seebaermichi/$r.git" "$ws/$dir" || failed+=("$r")
                   done
                   if [ ${#failed[@]} -gt 0 ]; then
-                      printf 'style-check: could not clone %s; the report below leaves them out\n\n' "${failed[*]}" | tee -a "$GITHUB_STEP_SUMMARY"
+                      printf 'style-check: could not clone %s, so the fleet was not checked whole\n\n' "${failed[*]}" | tee -a "$GITHUB_STEP_SUMMARY"
                   fi
-                  node scripts/style-check.js --workspace "$ws" || echo "style-check: exited $? (report only, the run is not failed)" | tee -a "$GITHUB_STEP_SUMMARY"
+                  # Exit 1 on a gap, 2 on a usage error: either fails the step.
+                  node scripts/style-check.js --workspace "$ws"
+                  [ ${#failed[@]} -eq 0 ]
