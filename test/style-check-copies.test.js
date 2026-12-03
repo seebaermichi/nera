@@ -57,7 +57,9 @@ function siblingRepo(plugin, versions, workingTree = {}) {
 const prefix = (repo, files) => Object.fromEntries(Object.entries(files).map(([rel, text]) => [`${repo}/${rel}`, text]))
 const repos = () => findRepos(workspace).repos
 const finding = (result, item) => result.findings.find((f) => f.item === item)
-const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: '' } })
+// Every run uses the clean stand-in for nera-stan; the stan section has its own tests.
+const cleanStan = path.resolve(import.meta.dirname, 'fixtures/stan-clean.js')
+const run = (...args) => spawnSync(process.execPath, [script, ...args, '--stan', cleanStan], { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: '' } })
 
 beforeEach(() => {
     workspace = tempDir('.nera-style-check-copies-')

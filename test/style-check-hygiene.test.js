@@ -45,7 +45,9 @@ function cleanRepo(name, pkg = {}) {
 }
 
 const repos = () => findRepos(workspace).repos
-const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: '' } })
+// Every run uses the clean stand-in for nera-stan; the stan section has its own tests.
+const cleanStan = path.resolve(import.meta.dirname, 'fixtures/stan-clean.js')
+const run = (...args) => spawnSync(process.execPath, [script, ...args, '--stan', cleanStan], { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: '' } })
 
 beforeEach(() => {
     workspace = tempDir('.nera-style-check-')
@@ -352,7 +354,7 @@ describe('style-check.js', () => {
         })
         const summary = path.join(workspace, 'summary.md')
 
-        const result = spawnSync(process.execPath, [script, '--workspace', workspace, '--allow', path.join(workspace, 'allow.yaml')], {
+        const result = spawnSync(process.execPath, [script, '--workspace', workspace, '--allow', path.join(workspace, 'allow.yaml'), '--stan', cleanStan], {
             encoding: 'utf8',
             env: { ...process.env, GITHUB_STEP_SUMMARY: summary },
         })

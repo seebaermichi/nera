@@ -6,6 +6,7 @@
 // Usage: node scripts/style-check.js [--workspace <dir>] [--allow <file>]
 //   --workspace  the folder holding the repos side by side (default: the parent of generator/)
 //   --allow      the allow-list (default: scripts/style-check.allow.yaml)
+//   --stan       the nera-stan bin to run in each repo (default: the generator's devDependency)
 //
 // Exit 0 always, findings or not (report only); 2 when the workspace is missing or
 // holds no Nera repo, because checking nothing is not "all fine". In GitHub Actions
@@ -19,30 +20,34 @@ import { checkHelpers, HELPER_COLUMNS } from './style-check/helpers.js'
 import { checkIdentical } from './style-check/identical.js'
 import { checkCopies } from './style-check/copies.js'
 import { checkTemplates } from './style-check/templates.js'
+import { checkStan, stanBin } from './style-check/stan.js'
 import { loadAllowList, applyAllowList, renderReport } from './style-check/report.js'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 
 // The cross-repo sections, before the per-repo hygiene ones. `templates` compares the
-// repo templates of scripts/new-repo.js with the fleet.
+// repo templates of scripts/new-repo.js with the fleet; `stan` runs the generator's
+// nera-stan over every repo, so a repo that skipped its own lint still shows.
 const DUPLICATION_CHECKS = [
     { id: 'helpers', title: 'Helpers defined in 2+ repos', run: checkHelpers, columns: HELPER_COLUMNS },
     { id: 'identical', title: 'Files that must be identical', run: checkIdentical },
     { id: 'templates', title: 'Templates', run: checkTemplates },
     { id: 'copies', title: 'Copied plugin files', run: checkCopies },
+    { id: 'stan', title: 'nera-stan in each repo', run: checkStan },
 ]
 
 const DEFAULTS = {
     workspace: path.resolve(scriptDir, '../..'),
     allow: path.join(scriptDir, 'style-check.allow.yaml'),
+    stan: stanBin(),
 }
 
 /**
  * Run every check over a workspace and render the report.
- * @param {{ workspace: string, allow: string }} options
+ * @param {{ workspace: string, allow: string, stan?: string|null }} options
  * @returns {{ code: number, markdown?: string, error?: string }}
  */
-export function styleCheck({ workspace, allow }) {
+export function styleCheck({ workspace, allow, stan = stanBin() }) {
     if (!fs.existsSync(workspace) || !fs.statSync(workspace).isDirectory()) {
         return { code: 2, error: `style-check: workspace ${workspace} is not a folder` }
     }
@@ -57,7 +62,7 @@ export function styleCheck({ workspace, allow }) {
     // (a workspace without generator/ has no canonical .gitignore, for one).
     const unchecked = new Set()
     const sections = [...DUPLICATION_CHECKS, ...HYGIENE_CHECKS].map((check) => {
-        const { findings, notes, tables } = check.run(repos, { workspace })
+        const { findings, notes, tables } = check.run(repos, { workspace, stanBin: stan })
         const { open, allowed, used: matched } = applyAllowList(findings, allowList.entries)
         for (const entry of matched) used.add(entry)
         for (const note of notes) unchecked.add(`${check.id}/${note.repo}`)
@@ -77,9 +82,8 @@ function parseArgs(argv) {
     for (let i = 0; i < argv.length; i++) {
         const key = argv[i].replace(/^--/, '')
         if (!(key in DEFAULTS) || argv[i + 1] === undefined) {
-            throw new Error(
-                `style-check: unknown or incomplete option ${argv[i]} (use --workspace <dir>, --allow <file>)`,
-            )
+            const usage = '--workspace <dir>, --allow <file>, --stan <file>'
+            throw new Error(`style-check: unknown or incomplete option ${argv[i]} (use ${usage})`)
         }
         options[key] = path.resolve(argv[++i])
     }

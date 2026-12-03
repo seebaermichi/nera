@@ -18,7 +18,9 @@ const write = (files) => writeFiles(workspace, Object.fromEntries(
 
 const repos = () => findRepos(workspace).repos
 const helper = (result, name) => result.findings.find((f) => f.item === name)
-const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: '' } })
+// Every run uses the clean stand-in for nera-stan; the stan section has its own tests.
+const cleanStan = path.resolve(import.meta.dirname, 'fixtures/stan-clean.js')
+const run = (...args) => spawnSync(process.execPath, [script, ...args, '--stan', cleanStan], { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: '' } })
 
 beforeEach(() => {
     workspace = tempDir('.nera-style-check-dup-')
