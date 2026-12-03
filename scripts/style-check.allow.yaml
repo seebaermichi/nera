@@ -81,3 +81,7 @@
   repo: (fleet)
   item: escapeRegExp
   reason: the browser side in nera-plugin-search's assets/search.js, a classic script that cannot import plugin-utils; its test/client-helpers.test.js holds it to plugin-utils' output. The starter and nera-website copies of search.js go when they move to plugin-search 3, which ships the script via getAssets
+- check: identical
+  repo: nera-starter-blank
+  item: eslint.config.js
+  reason: the first starter on nera-stan lints with its @nera-static/stan export; the other starters keep the pre-stan config until each moves to nera-stan, and the starter that makes the stan config the majority removes this entry
