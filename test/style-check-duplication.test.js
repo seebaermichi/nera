@@ -241,6 +241,33 @@ describe('files that must be identical', () => {
         ])
     })
 
+    it('leaves a declared nera-stan variant and, for the hooks, the site out of the vote', () => {
+        write({
+            ...repo('nera-plugin-a'),
+            ...repo('nera-plugin-b'),
+            ...repo('nera-theme-a', { 'nera-stan': { variants: { 'publish.yml': 'image-cache' } } }),
+            ...repo('nera-theme-b', { 'nera-stan': { variants: { 'publish.yml': ' ' } } }),
+            ...repo('nera-website', { private: true }),
+            'nera-plugin-a/publish.yml': 'p',
+            'nera-plugin-b/publish.yml': 'p',
+            'nera-theme-a/publish.yml': 'p with a cache step',
+            'nera-theme-b/publish.yml': 'p, no real variant',
+            'nera-plugin-a/.husky/pre-commit': 'npm run lint',
+            'nera-plugin-b/.husky/pre-commit': 'npm run lint',
+            'nera-website/.husky/pre-commit': 'npm run lint\nnpm run validate',
+        })
+        const result = checkIdentical(repos(), {}, [
+            { file: 'publish.yml', published: true },
+            { file: '.husky/pre-commit', missing: false, noSite: true },
+        ])
+        expect(result.findings.map((f) => [f.repo, f.item])).toEqual([['nera-theme-b', 'publish.yml']])
+        expect(result.tables[0].rows.map((row) => row.slice(0, 3))).toEqual([
+            ['`publish.yml`', 'repos', '3'],
+            ['`.husky/pre-commit`', 'repos', '4'],
+        ])
+        expect(result.tables[1].rows).toEqual([['nera-theme-a', '`publish.yml`', 'image-cache']])
+    })
+
     it('compares nothing with fewer than two holders, and never the helper-scan-only part of nera-pro', () => {
         write({
             ...repo('nera-plugin-a'),

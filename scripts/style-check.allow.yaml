@@ -57,31 +57,3 @@
   repo: nera-cli
   item: eslint.config.js
   reason: the CLI lints with the @nera-static/stan editor export (D5), like core and validate; the fleet majority still has the pre-stan config until each repo moves to nera-stan
-- check: identical
-  repo: nera-website
-  item: .husky/pre-commit
-  reason: a site breaks in its content and templates, so pre-commit runs `npm run validate` after `npm run lint` (nera.js.org deploys on every push to main, CI is too late); pre-push is the canonical `npx vitest run`
-- check: identical
-  repo: nera-cli
-  item: .github/dependabot.yml
-  reason: the declared nera-stan variant chokidar-major — chokidar 6 needs Node >= 22.22, above the CLI's engines floor (>=22.12.0); lifted together with the floor
-- check: identical
-  repo: nera-mcp
-  item: .github/workflows/publish.yml
-  reason: the declared nera-stan variant desktop-release — besides the npm publish, a release job packs the .mcpb Desktop extension and attaches it to the GitHub release
-- check: identical
-  repo: nera-theme-ansitz
-  item: .github/workflows/publish.yml
-  reason: the declared nera-stan variant image-cache — an actions/cache step for plugin-images' .nera-cache of the fixture's photographs, which take minutes to encode cold
-- check: identical
-  repo: nera-starter-ansitz
-  item: .github/workflows/publish.yml
-  reason: the declared nera-stan variant image-cache — an actions/cache step for plugin-images' .nera-cache of the sample photographs, which take minutes to encode cold
-- check: identical
-  repo: nera-theme-umwege
-  item: .github/workflows/publish.yml
-  reason: the declared nera-stan variant image-cache — an actions/cache step for plugin-images' .nera-cache of the fixture's photographs, which take minutes to encode cold
-- check: identical
-  repo: nera-starter-umwege
-  item: .github/workflows/publish.yml
-  reason: the declared nera-stan variant image-cache — an actions/cache step for plugin-images' .nera-cache of the sample photographs, which take minutes to encode cold

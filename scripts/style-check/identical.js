@@ -1,7 +1,10 @@
 // Files that must be identical across the repos of a kind, for scripts/style-check.js.
 // The majority's content is the reference: a repo whose file differs is a deviant, a
 // repo without the file is missing it. No canonical copy is assumed, so the check works
-// on a CI clone of the public fleet as well as on the local workspace.
+// on a CI clone of the public fleet as well as on the local workspace. A repo that
+// declares a named variant of a file under `nera-stan.variants` in its package.json
+// (nera-stan's README lists them) is left out of that file's vote: nera-stan checks the
+// variant inside the repo, and the exception lives in one place.
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -12,6 +15,7 @@ import crypto from 'node:crypto'
  *   kinds      only repos of these kinds (default: every checked repo)
  *   perKind    compare within each kind separately (themes and plugins lint differently)
  *   published  only packages that publish (a package.json without `private`)
+ *   noSite     leave the site out, as nera-stan's canonical hooks do
  *   missing    false: do not report the file missing (the husky check already does)
  */
 export const IDENTICAL_GROUPS = [
@@ -19,8 +23,8 @@ export const IDENTICAL_GROUPS = [
     { file: '.github/workflows/publish.yml', published: true },
     { file: '.github/dependabot.yml' },
     { file: '.github/FUNDING.yml' },
-    { file: '.husky/pre-commit', missing: false },
-    { file: '.husky/pre-push', missing: false },
+    { file: '.husky/pre-commit', missing: false, noSite: true },
+    { file: '.husky/pre-push', missing: false, noSite: true },
     { file: 'test/helpers/html.js', kinds: ['theme'] },
 ]
 
@@ -29,13 +33,23 @@ export function contentHash(text) {
     return crypto.createHash('sha256').update(text.replace(/\r\n/g, '\n').replace(/\s+$/, '')).digest('hex')
 }
 
-/** The repos a group compares: those with hygiene checks, narrowed by `kinds` and `published`. */
+/** The nera-stan variant a repo declares for a file, or undefined. */
+export function declaredVariant(repo, file) {
+    const variant = repo.pkg?.['nera-stan']?.variants?.[file]
+    return typeof variant === 'string' && variant.trim() ? variant : undefined
+}
+
+/**
+ * The repos a group compares: those with hygiene checks, narrowed by `kinds`,
+ * `published` and `noSite`, without the ones that declare a variant of the file.
+ */
 export function groupMembers(repos, group) {
     return repos.filter((repo) => {
         if (!repo.hygiene) return false
         if (group.kinds && !group.kinds.includes(repo.kind)) return false
         if (group.published && (!repo.pkg || repo.pkg.private)) return false
-        return true
+        if (group.noSite && repo.kind === 'site') return false
+        return !declaredVariant(repo, group.file)
     })
 }
 
@@ -97,14 +111,19 @@ function compare(group, scope, repos, out) {
 
 /**
  * Every IDENTICAL_GROUPS file across its repos: deviants from the majority, missing
- * files, and a context table of how many variants each group has.
+ * files, a context table of how many variants each group has, and one of the
+ * declared nera-stan variants left out of the vote.
  * @param {Array} repos the repos of findRepos()
  * @param {object} [ctx]
  * @param {Array} [groups] defaults to IDENTICAL_GROUPS (tests pass their own)
  */
 export function checkIdentical(repos, ctx, groups = IDENTICAL_GROUPS) {
     const out = { findings: [], notes: [], tables: [{ caption: 'Groups compared', header: ['file', 'scope', 'repos', 'variants', 'majority'], rows: [] }] }
+    const declared = { caption: 'Declared nera-stan variants (checked by nera-stan in the repo)', header: ['repo', 'file', 'variant'], rows: [] }
     for (const group of groups) {
+        for (const repo of repos.filter((r) => r.hygiene && declaredVariant(r, group.file))) {
+            declared.rows.push([repo.name, `\`${group.file}\``, declaredVariant(repo, group.file)])
+        }
         const set = groupMembers(repos, group)
         if (!group.perKind) {
             compare(group, groupScope(group), set, out)
@@ -113,5 +132,6 @@ export function checkIdentical(repos, ctx, groups = IDENTICAL_GROUPS) {
         const kinds = [...new Set(set.map((repo) => repo.kind))].sort()
         for (const kind of kinds) compare(group, groupScope(group, kind), set.filter((repo) => repo.kind === kind), out)
     }
+    out.tables.push(declared)
     return out
 }
