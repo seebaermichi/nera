@@ -109,7 +109,8 @@ export function renderSection(section) {
  * own problems, and a summary line at the end.
  * @param {{ workspace: string, repos: Array, skipped: Array, sections: Array,
  *   allow: { invalid: Array, unused: Array } }} input
- * @returns {{ markdown: string, totals: { open: number, allowed: number, notes: number } }}
+ * @returns {{ markdown: string, totals: { open: number, allowed: number, notes: number, allowProblems: number },
+ *   gaps: number }} `gaps`: open findings plus allow-list problems, what makes the exit code 1
  */
 export function renderReport({ workspace, repos, skipped, sections, allow }) {
     const totals = { open: 0, allowed: 0, notes: 0 }
@@ -118,13 +119,16 @@ export function renderReport({ workspace, repos, skipped, sections, allow }) {
         totals.allowed += section.allowed.length
         totals.notes += section.notes.length
     }
-    totals.notes += allow.invalid.length
+    totals.allowProblems = allow.invalid.length + allow.unused.length
+    const gaps = totals.open + totals.allowProblems
 
     const kinds = new Map()
     for (const repo of repos) kinds.set(repo.kind, (kinds.get(repo.kind) || 0) + 1)
     const parts = [
         '# Nera style-check',
-        `Workspace \`${workspace}\`: ${repos.length} repos (${[...kinds].map(([kind, n]) => `${n} ${kind}`).join(', ')}). Report only: nothing is changed.`,
+        `Workspace \`${workspace}\`: ${repos.length} repos (${[...kinds].map(([kind, n]) => `${n} ${kind}`).join(', ')}). ` +
+            'Read-only: nothing is changed. Every open finding and every allow-list problem is a gap and makes the exit code 1; ' +
+            'allowed findings, "could not check" notes and the tables are information.',
     ]
     if (skipped.length) parts.push(`Skipped: ${skipped.map((s) => `${s.name} (${s.reason})`).join(', ')}.`)
     for (const section of sections) parts.push(renderSection(section))
@@ -137,7 +141,8 @@ export function renderReport({ workspace, repos, skipped, sections, allow }) {
     }
     parts.push(
         `style-check: ${totals.open} findings, ${totals.allowed} allowed, ${totals.notes} could not check, ` +
-            `across ${repos.length} repos (report only, exit 0)`,
+            `${totals.allowProblems} allow-list problems, across ${repos.length} repos ` +
+            (gaps ? `(${gaps} gaps, exit 1)` : '(no gap, exit 0)'),
     )
-    return { markdown: parts.join('\n\n') + '\n', totals }
+    return { markdown: parts.join('\n\n') + '\n', totals, gaps }
 }

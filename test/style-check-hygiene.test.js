@@ -340,7 +340,7 @@ describe('style-check.js', () => {
         expect(result.stderr).toMatch(/unknown or incomplete option --fix/)
     })
 
-    it('prints the report with findings, allowed ones with their reason, stale entries and the summary, and exits 0', () => {
+    it('prints the report with findings, allowed ones with their reason, stale entries and the summary, and exits 1', () => {
         cleanRepo('nera-plugin-a')
         cleanRepo('nera-plugin-b', { scripts: {} })
         fs.rmSync(path.join(workspace, 'nera-plugin-b/.husky'), { recursive: true })
@@ -359,7 +359,7 @@ describe('style-check.js', () => {
             env: { ...process.env, GITHUB_STEP_SUMMARY: summary },
         })
 
-        expect(result.status).toBe(0)
+        expect(result.status).toBe(1)
         expect(result.stdout).toContain('## Hygiene: LICENSE (1)')
         expect(result.stdout).toContain('| nera-plugin-a | `LICENSE` — placeholder `Copyright (c) [2025] [Michael Becker]` |')
         expect(result.stdout).toContain('| nera-plugin-b | `LICENSE` — placeholder `Copyright (c) [2025] [Michael Becker]` | fixed with the next release |')
@@ -367,8 +367,30 @@ describe('style-check.js', () => {
         expect(result.stdout).toContain('| engines / nera-plugin-a / engines.node | matches no finding: remove it |')
         expect(result.stdout).toContain('Could not check (1):')
         // The second "could not check" is the helper scan's: no nera-plugin-utils here.
-        expect(result.stdout.trim().split('\n').at(-1)).toBe('style-check: 2 findings, 1 allowed, 2 could not check, across 2 repos (report only, exit 0)')
+        expect(result.stdout.trim().split('\n').at(-1)).toBe(
+            'style-check: 2 findings, 1 allowed, 2 could not check, 1 allow-list problems, across 2 repos (3 gaps, exit 1)',
+        )
         expect(fs.readFileSync(summary, 'utf8')).toBe(result.stdout)
+    })
+
+    it('exits 0 when every finding is allowed and the allow-list is clean, 1 for a stale entry alone', () => {
+        cleanRepo('nera-plugin-a')
+        write({
+            'nera-plugin-a/LICENSE': 'Copyright (c) [2025] [Michael Becker]\n',
+            'allow.yaml': '- { check: license, repo: nera-plugin-a, item: LICENSE, reason: fixed with the next release }\n',
+            'stale.yaml': [
+                '- { check: license, repo: nera-plugin-a, item: LICENSE, reason: fixed with the next release }',
+                '- { check: engines, repo: nera-plugin-a, item: engines.node, reason: stale }',
+            ].join('\n'),
+        })
+
+        const clean = run('--workspace', workspace, '--allow', path.join(workspace, 'allow.yaml'))
+        const stale = run('--workspace', workspace, '--allow', path.join(workspace, 'stale.yaml'))
+
+        expect(clean.status).toBe(0)
+        expect(clean.stdout.trim().split('\n').at(-1)).toMatch(/\(no gap, exit 0\)$/)
+        expect(stale.status).toBe(1)
+        expect(stale.stdout.trim().split('\n').at(-1)).toMatch(/0 findings, 1 allowed, .* 1 allow-list problems, .*\(1 gaps, exit 1\)$/)
     })
 
     it('does not call an allow-list entry stale when its check could not run', () => {

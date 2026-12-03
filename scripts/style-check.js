@@ -1,16 +1,31 @@
 #!/usr/bin/env node
 // Reads every Nera repo in the workspace and reports, as Markdown on stdout, the
 // handwriting drift no single repo can see (roadmap "One handwriting", D3 in
-// audit/consistency/README.md). Read-only: it never changes a repo.
+// audit/consistency/README.md), and fails on any gap. Read-only: it never changes a repo.
 //
-// Usage: node scripts/style-check.js [--workspace <dir>] [--allow <file>]
+// Usage: node scripts/style-check.js [--workspace <dir>] [--allow <file>] [--stan <file>]
 //   --workspace  the folder holding the repos side by side (default: the parent of generator/)
 //   --allow      the allow-list (default: scripts/style-check.allow.yaml)
 //   --stan       the nera-stan bin to run in each repo (default: the generator's devDependency)
 //
-// Exit 0 always, findings or not (report only); 2 when the workspace is missing or
-// holds no Nera repo, because checking nothing is not "all fine". In GitHub Actions
-// the report is also appended to $GITHUB_STEP_SUMMARY.
+// What is a gap (exit 1) and what is information (stage 4 of the roadmap "One
+// handwriting"): a gap is an open finding about a fleet repo, i.e. every repo
+// findRepos() checks except nera-pro/file-service, or a broken or stale allow-list
+// entry. The findings are a copy of a @nera-static/plugin-utils export in a fleet repo;
+// a file that must be identical and differs or is missing (a variant declared under
+// `nera-stan.variants` is nera-stan's to check); a repo template that differs from the
+// fleet; a copied plugin view or script that differs from the installed plugin; a
+// failing nera-stan run; and the hygiene gaps (LICENSE, husky, a missing engines.node,
+// CHANGELOG.md or a plugin's config not shipped, a missing canonical .gitignore line).
+// Information never fails the run: candidates for plugin-utils (a name two repos
+// define), copies found only in nera-pro/file-service, "could not check" notes (a
+// fresh CI clone lacks an input) and the context tables. A deliberate deviation is an
+// allow-list entry with its reason (scripts/style-check.allow.yaml), and only one the
+// style guide or nera-stan's README names, or one with a filed follow-up.
+//
+// Exit 0 without a gap, 1 with one, 2 when the workspace is missing or holds no Nera
+// repo (checking nothing is not "all fine") or on a usage error. In GitHub Actions the
+// report is also appended to $GITHUB_STEP_SUMMARY.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -71,10 +86,10 @@ export function styleCheck({ workspace, allow, stan = stanBin() }) {
     const isUnchecked = (entry) =>
         unchecked.has(`${entry.check}/(all)`) || unchecked.has(`${entry.check}/${entry.repo}`)
     const unused = allowList.entries.filter((entry) => !used.has(entry) && !isUnchecked(entry))
-    const { markdown } = renderReport({
+    const { markdown, gaps } = renderReport({
         workspace, repos, skipped, sections, allow: { invalid: allowList.invalid, unused },
     })
-    return { code: 0, markdown }
+    return { code: gaps ? 1 : 0, markdown }
 }
 
 function parseArgs(argv) {

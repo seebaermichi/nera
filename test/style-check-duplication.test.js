@@ -18,6 +18,8 @@ const write = (files) => writeFiles(workspace, Object.fromEntries(
 
 const repos = () => findRepos(workspace).repos
 const helper = (result, name) => result.findings.find((f) => f.item === name)
+// The information table's row of a helper: [name, status, repos, defined at].
+const infoRow = (result, name) => result.tables[0].rows.find((row) => row[0] === `\`${name}\``)
 // Every run uses the clean stand-in for nera-stan; the stan section has its own tests.
 const cleanStan = path.resolve(import.meta.dirname, 'fixtures/stan-clean.js')
 const run = (...args) => spawnSync(process.execPath, [script, ...args, '--stan', cleanStan], { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: '' } })
@@ -118,10 +120,10 @@ describe('helpers defined in 2+ repos', () => {
         })
     })
 
-    it('reports copies of plugin-utils exports (from its exports map) before candidates, with every file:line', () => {
+    it('reports copies of plugin-utils exports (from its exports map) as findings, candidates as information', () => {
         const result = checkHelpers(repos())
         expect(result.notes).toEqual([])
-        expect(result.findings.map((f) => f.item)).toEqual(['isPlainObject', 'escapeHtml'])
+        expect(result.findings.map((f) => f.item)).toEqual(['isPlainObject'])
         expect(helper(result, 'isPlainObject')).toMatchObject({
             check: 'helpers',
             repo: '(fleet)',
@@ -129,16 +131,15 @@ describe('helpers defined in 2+ repos', () => {
             detail: `${STATUS.copy}, 3 repos`,
             where: ['nera-plugin-a: index.js:2', 'nera-plugin-b: src/config.js:2, src/more.js:1', 'nera-plugin-utils: src/object.js:1'],
         })
-        expect(helper(result, 'escapeHtml')).toMatchObject({
-            status: STATUS.candidate,
-            where: ['nera-plugin-a: src/escape.js:1', 'nera-plugin-b: src/config.js:3'],
-        })
+        expect(infoRow(result, 'escapeHtml')).toEqual([
+            '`escapeHtml`', STATUS.candidate, '2', 'nera-plugin-a: src/escape.js:1<br>nera-plugin-b: src/config.js:3',
+        ])
     })
 
     it('skips hook names, tests, scripts, dependencies and minified files, so a helper of one repo stays unreported', () => {
         const result = checkHelpers(repos())
-        expect(helper(result, 'getAppData')).toBeUndefined()
-        expect(helper(result, 'onlyHere')).toBeUndefined()
+        expect(infoRow(result, 'getAppData')).toBeUndefined()
+        expect(infoRow(result, 'onlyHere')).toBeUndefined()
     })
 
     it('skips browser scripts under assets/ and views/ in every repo, as nera-stan does', () => {
@@ -150,20 +151,27 @@ describe('helpers defined in 2+ repos', () => {
             'nera-website/plugins/own/index.js': 'function textNodes() {}\n',
         })
         const result = checkHelpers(repos())
-        expect(helper(result, 'escapeHtml').where.map((w) => w.split(':')[0])).toEqual(['nera-plugin-a', 'nera-plugin-b'])
-        expect(helper(result, 'textNodes')).toBeUndefined()
+        expect(infoRow(result, 'escapeHtml')[3]).toBe('nera-plugin-a: src/escape.js:1<br>nera-plugin-b: src/config.js:3')
+        expect(infoRow(result, 'textNodes')).toBeUndefined()
     })
 
-    it('includes nera-pro/file-service', () => {
-        write({ 'nera-pro/file-service/package.json': { name: 'file-service', private: true }, 'nera-pro/file-service/src/site.js': 'function onlyHere() {}\n' })
-        expect(helper(checkHelpers(repos()), 'onlyHere').where).toEqual(['nera-plugin-a: src/escape.js:2', 'nera-pro/file-service: src/site.js:1'])
+    it('includes nera-pro/file-service, whose copies alone are information', () => {
+        write({
+            'nera-pro/file-service/package.json': { name: 'file-service', private: true },
+            'nera-pro/file-service/src/site.js': 'function onlyHere() {}\nfunction getConfig() {}\n',
+        })
+        const result = checkHelpers(repos())
+        expect(infoRow(result, 'onlyHere')[3]).toBe('nera-plugin-a: src/escape.js:2<br>nera-pro/file-service: src/site.js:1')
+        expect(helper(result, 'getConfig')).toBeUndefined()
+        expect(infoRow(result, 'getConfig').slice(0, 3)).toEqual(['`getConfig`', STATUS.copy, '2'])
     })
 
     it('without plugin-utils in the workspace, notes it and reports every helper as a candidate', () => {
         fs.rmSync(path.join(workspace, 'nera-plugin-utils'), { recursive: true })
         const result = checkHelpers(repos())
         expect(result.notes).toEqual([{ check: 'helpers', repo: 'nera-plugin-utils', detail: expect.stringContaining('not in the workspace') }])
-        expect(result.findings.map((f) => f.status)).toEqual([STATUS.candidate, STATUS.candidate])
+        expect(result.findings).toEqual([])
+        expect(result.tables[0].rows.map((row) => row[1])).toEqual([STATUS.candidate, STATUS.candidate])
     })
 })
 
@@ -285,25 +293,33 @@ describe('files that must be identical', () => {
 })
 
 describe('style-check.js duplication sections', () => {
-    it('renders one row per helper, honours a (fleet) allow-list entry, and lists the identical files', () => {
+    it('renders one row per copy, honours a (fleet) allow-list entry, and lists the identical files', () => {
         write({
             'nera-plugin-a/package.json': { name: '@nera-static/plugin-a' },
-            'nera-plugin-a/index.js': 'function escapeHtml() {}\nfunction trimOrigin() {}\n',
+            'nera-plugin-a/index.js': 'function escapeHtml() {}\nfunction trimOrigin() {}\nfunction candidate() {}\n',
             'nera-plugin-a/.github/FUNDING.yml': 'github: x\n',
             'nera-plugin-b/package.json': { name: '@nera-static/plugin-b' },
-            'nera-plugin-b/index.js': 'function escapeHtml() {}\nfunction trimOrigin() {}\n',
+            'nera-plugin-b/index.js': 'function trimOrigin() {}\nfunction candidate() {}\n',
             'nera-plugin-b/.github/FUNDING.yml': 'github: x\n',
             'nera-plugin-c/package.json': { name: '@nera-static/plugin-c' },
             'nera-plugin-c/.github/FUNDING.yml': 'github: y\n',
+            'nera-plugin-utils/package.json': { name: '@nera-static/plugin-utils', exports: { '.': './src/escape.js' } },
+            'nera-plugin-utils/src/escape.js': 'export function escapeHtml() {}\nexport function trimOrigin() {}\n',
             'allow.yaml': '- check: helpers\n  repo: (fleet)\n  item: trimOrigin\n  reason: kept apart on purpose\n',
         })
         const result = run('--workspace', workspace, '--allow', path.join(workspace, 'allow.yaml'))
-        expect(result.status).toBe(0)
+        expect(result.status).toBe(1)
         expect(result.stdout).toContain('## Helpers defined in 2+ repos (1)')
-        expect(result.stdout).toContain('| `escapeHtml` | candidate | 2 | nera-plugin-a: index.js:1<br>nera-plugin-b: index.js:1 |')
-        expect(result.stdout).toContain('| (fleet) | `trimOrigin` — candidate, 2 repos | kept apart on purpose |')
+        const copyAt = 'nera-plugin-a: index.js:1<br>nera-plugin-utils: src/escape.js:1'
+        expect(result.stdout).toContain(`| \`escapeHtml\` | ${STATUS.copy} | 2 | ${copyAt} |`)
+        const allowed = `| (fleet) | \`trimOrigin\` — ${STATUS.copy}, 3 repos | kept apart on purpose |`
+        expect(result.stdout).toContain(allowed)
+        expect(result.stdout).toContain('Candidates for plugin-utils, and copies only outside the fleet (information):')
+        const candidateAt = 'nera-plugin-a: index.js:3<br>nera-plugin-b: index.js:2'
+        expect(result.stdout).toContain(`| \`candidate\` | ${STATUS.candidate} | 2 | ${candidateAt} |`)
         expect(result.stdout).toContain('## Files that must be identical')
         expect(result.stdout).toContain('`.github/FUNDING.yml` — differs from the 2 of 3 repos that agree')
         expect(result.stdout.indexOf('## Helpers')).toBeLessThan(result.stdout.indexOf('## Hygiene: LICENSE'))
     })
+
 })

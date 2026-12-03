@@ -1,35 +1,37 @@
 # Findings of scripts/style-check.js that are deliberate (D5). Each entry names the
-# finding exactly and says why it stays; an entry without a reason is not applied.
-# Allowed findings are still listed in the report, with the reason.
+# finding exactly and says why it stays; an entry without a reason is not applied, and
+# an entry that matches no finding is a gap of its own (remove it). Allowed findings are
+# still listed in the report, with the reason.
 #
-# - check: gitignore            # the check id (helpers, identical, templates, copies, license,
-#                               # husky, engines, changelog-files, plugin-config, gitignore)
-#   repo: nera-website          # the repo as the report names it; `(fleet)` for helpers,
+# Only two kinds of entry belong here: a deviation the style guide or nera-stan's README
+# names, and a gap that waits for a filed follow-up issue (its id in the reason). A
+# variant of a canonical file is declared under `nera-stan.variants` in the repo, not here.
+#
+# - check: gitignore            # the check id (helpers, identical, templates, copies, stan,
+#                               # license, husky, engines, changelog-files, plugin-config,
+#                               # gitignore)
+#   repo: nera-highlightjs-pug  # the repo as the report names it; `(fleet)` for helpers,
 #                               # `templates/<layer>` for a template file
-#   item: public                # the finding's item, as in the report (without backticks):
+#   item: dist                  # the finding's item, as in the report (without backticks):
 #                               # the helper's name, the identical file's path, the copy's path
-#   reason: the site's build output, never committed
+#   reason: why it stays
 - check: gitignore
   repo: nera-highlightjs-pug
   item: dist
-  reason: dist/ is the committed esbuild output; test.yml fails when it is stale
-- check: templates
-  repo: templates/common
-  item: eslint.config.js
-  reason: the templates lint with the @nera-static/stan editor export (D5), which the fleet adopts when nera-stan 1.0.0 is released
+  reason: dist/ is the committed esbuild output, which nera-stan's named variant dist-check (test.yml) holds current
+- check: stan
+  repo: nera-plugin-utils
+  item: nera-stan
+  reason: not on nera-stan yet (93 problems, mostly comma-dangle and test-no-chdir); follow-up issue 01a23d8d-71bf-70e8-85f2-f3a5be7330cb
 - check: identical
-  repo: generator
+  repo: nera-plugin-utils
   item: eslint.config.js
-  reason: core lints with the @nera-static/stan editor export (D5), like templates/common; the fleet majority still has the pre-stan config until each repo moves to nera-stan
+  reason: the pre-stan ESLint config until the repo lints with nera-stan; follow-up issue 01a23d8d-71bf-70e8-85f2-f3a5be7330cb
+- check: stan
+  repo: nera-test-utils
+  item: nera-stan
+  reason: not on nera-stan yet (188 problems, mostly max-len); follow-up issue 01a23d8d-73f6-7348-ab6d-65fb7556282e
 - check: identical
-  repo: nera-validate
+  repo: nera-test-utils
   item: eslint.config.js
-  reason: validate lints with the @nera-static/stan editor export (D5), like core and templates/common; the fleet majority still has the pre-stan config until each repo moves to nera-stan
-- check: helpers
-  repo: (fleet)
-  item: parsePage
-  reason: core's parsePage renders the page body with markdown-it, which plugin-utils does not carry; the shared part (splitFrontmatter, FRONTMATTER_OPTIONS) already comes from plugin-utils
-- check: identical
-  repo: nera-cli
-  item: eslint.config.js
-  reason: the CLI lints with the @nera-static/stan editor export (D5), like core and validate; the fleet majority still has the pre-stan config until each repo moves to nera-stan
+  reason: the pre-stan ESLint config until the repo lints with nera-stan; follow-up issue 01a23d8d-73f6-7348-ab6d-65fb7556282e

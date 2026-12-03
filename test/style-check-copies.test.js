@@ -208,7 +208,7 @@ describe('style-check.js', () => {
             'allow.yaml': '- check: copies\n  repo: nera-website\n  item: theme/assets/js/search.js\n  reason: the site adds keyboard navigation\n',
         })
         const plain = run('--workspace', workspace, '--allow', path.join(workspace, 'none.yaml'))
-        expect(plain.status).toBe(0)
+        expect(plain.status).toBe(1)
         expect(plain.stdout).toContain('## Copied plugin files (1)')
         expect(plain.stdout).toContain('`theme/assets/js/search.js` — differs from `plugin-search@2.4.0` (node_modules)')
 

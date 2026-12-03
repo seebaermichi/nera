@@ -149,15 +149,19 @@ export const STATUS = {
 }
 
 /**
- * Helpers defined in two or more repos. One finding per name (repo `(fleet)`, since
- * the duplication is the fleet's, not one repo's), with every `repo: file:line`.
- * Copies of plugin-utils exports come first, then candidates by how many repos
- * define them. plugin-utils itself counts as a repo: one copy of an export is a finding.
+ * Helpers defined in two or more repos, one entry per name (repo `(fleet)`, since the
+ * duplication is the fleet's, not one repo's), with every `repo: file:line`.
+ * A copy of a plugin-utils export that a fleet repo defines is a finding (D1: no copy
+ * anywhere); plugin-utils itself counts as a repo, so one copy of an export is enough.
+ * Candidates (a name two repos define, which plugin-utils does not export) and copies
+ * found only outside the fleet (nera-pro/file-service) are information: a table of
+ * names to look at, not a gap. Both are ordered by how many repos define them.
  */
 export function checkHelpers(repos) {
     const out = { findings: [], notes: [], tables: [] }
     const utils = pluginUtilsExports(repos)
     if (!utils) out.notes.push({ check: 'helpers', repo: PLUGIN_UTILS_REPO, detail: 'not in the workspace, so every helper is reported as a candidate' })
+    const fleet = new Set(repos.filter((r) => r.hygiene && r.name !== PLUGIN_UTILS_REPO).map((r) => r.name))
 
     const byName = new Map()
     for (const repo of repos) {
@@ -173,20 +177,29 @@ export function checkHelpers(repos) {
         }
     }
 
+    const info = []
     for (const [name, where] of byName) {
         if (where.size < 2) continue
         const status = utils?.has(name) ? STATUS.copy : STATUS.candidate
-        out.findings.push({
+        const entry = {
             check: 'helpers',
             repo: '(fleet)',
             item: name,
             detail: `${status}, ${where.size} repos`,
             status,
             where: [...where].map(([repo, places]) => `${repo}: ${places.join(', ')}`),
-        })
+        }
+        const gap = status === STATUS.copy && [...where.keys()].some((repo) => fleet.has(repo))
+        if (gap) out.findings.push(entry)
+        else info.push(entry)
     }
-    const rank = (f) => (f.status === STATUS.copy ? 0 : 1)
-    out.findings.sort((a, b) => rank(a) - rank(b) || b.where.length - a.where.length || a.item.localeCompare(b.item))
+    const order = (a, b) => b.where.length - a.where.length || a.item.localeCompare(b.item)
+    out.findings.sort(order)
+    out.tables.push({
+        caption: 'Candidates for plugin-utils, and copies only outside the fleet (information)',
+        header: HELPER_COLUMNS.header,
+        rows: info.sort(order).map(HELPER_COLUMNS.row),
+    })
     return out
 }
 
