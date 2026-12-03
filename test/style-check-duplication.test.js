@@ -129,7 +129,7 @@ describe('helpers defined in 2+ repos', () => {
         })
         expect(helper(result, 'escapeHtml')).toMatchObject({
             status: STATUS.candidate,
-            where: ['nera-plugin-a: src/escape.js:1, views/search.js:1', 'nera-plugin-b: src/config.js:3'],
+            where: ['nera-plugin-a: src/escape.js:1', 'nera-plugin-b: src/config.js:3'],
         })
     })
 
@@ -139,7 +139,7 @@ describe('helpers defined in 2+ repos', () => {
         expect(helper(result, 'onlyHere')).toBeUndefined()
     })
 
-    it('leaves the copies the copy check covers to it: plugin browser scripts and views/vendor outside plugins', () => {
+    it('skips browser scripts under assets/ and views/ in every repo, as nera-stan does', () => {
         write({
             'nera-starter-blog/package.json': { name: '@nera-static/starter-blog' },
             'nera-starter-blog/theme/assets/js/search.js': 'const escapeHtml = (t) => t\nconst textNodes = () => []\n',

@@ -11,8 +11,14 @@ export const PLUGIN_UTILS_REPO = 'nera-plugin-utils'
 export const IGNORED_NAMES = new Set(['getAppData', 'getMetaData', 'getAssets', 'run', 'main'])
 
 // Folders that hold no shipped source: tests, build output, internal files, caches,
-// and the repo's own maintenance scripts.
-export const SKIP_DIRS = new Set(['node_modules', 'test', 'tests', 'public', 'dist', 'plans', 'scripts', '.theme-demos', '.git', '.claude', '.nera-cache', 'coverage'])
+// and the repo's own maintenance scripts. `assets/` and `views/` hold browser scripts,
+// which cannot import plugin-utils without a bundler (nera-stan's `no-local-helper`
+// exempts them for the same reason); their copies in sites and starters, and
+// everything under `views/vendor/`, belong to the copy check.
+export const SKIP_DIRS = new Set([
+    'node_modules', 'test', 'tests', 'public', 'dist', 'plans', 'scripts', '.theme-demos', '.git', '.claude',
+    '.nera-cache', 'coverage', 'assets', 'views',
+])
 
 const SOURCE_FILE = /\.(m|c)?js$/
 // Shipped source, not a minified bundle or a test file kept next to the code.
@@ -72,31 +78,6 @@ function listFiles(dir, keep) {
     }
     walk(dir)
     return files.sort()
-}
-
-/**
- * The browser scripts the plugins ship in `views/` (`search.js`, `contact-form.js`).
- * Their copies in sites and starters belong to the copy check, not to this scan.
- */
-export function pluginBrowserScripts(repos) {
-    const names = new Set()
-    for (const repo of repos.filter((r) => r.kind === 'plugin')) {
-        const views = path.join(repo.dir, 'views')
-        if (!fs.existsSync(views)) continue
-        for (const name of fs.readdirSync(views)) if (SOURCE_FILE.test(name)) names.add(name)
-    }
-    return names
-}
-
-/**
- * Whether a file of a repo is a copy the copy check covers: anything under
- * `views/vendor/`, or a plugin browser script, in a repo that is not a plugin.
- */
-function isCoveredCopy(repo, rel, browserScripts) {
-    if (repo.kind === 'plugin') return false
-    const parts = rel.split(path.sep)
-    if (parts.some((part, i) => part === 'views' && parts[i + 1] === 'vendor')) return true
-    return browserScripts.has(path.basename(rel))
 }
 
 /**
@@ -177,12 +158,10 @@ export function checkHelpers(repos) {
     const out = { findings: [], notes: [], tables: [] }
     const utils = pluginUtilsExports(repos)
     if (!utils) out.notes.push({ check: 'helpers', repo: PLUGIN_UTILS_REPO, detail: 'not in the workspace, so every helper is reported as a candidate' })
-    const browserScripts = pluginBrowserScripts(repos)
 
     const byName = new Map()
     for (const repo of repos) {
         for (const rel of listFiles(repo.dir, isScanned)) {
-            if (isCoveredCopy(repo, rel, browserScripts)) continue
             const text = fs.readFileSync(path.join(repo.dir, rel), 'utf8')
             for (const { name, line } of declaredFunctions(text)) {
                 if (IGNORED_NAMES.has(name)) continue

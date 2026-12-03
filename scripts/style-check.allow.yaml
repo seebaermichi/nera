@@ -85,11 +85,3 @@
   repo: nera-starter-umwege
   item: .github/workflows/publish.yml
   reason: the declared nera-stan variant image-cache — an actions/cache step for plugin-images' .nera-cache of the sample photographs, which take minutes to encode cold
-- check: helpers
-  repo: (fleet)
-  item: escapeHtml
-  reason: the browser side in nera-plugin-search's assets/search.js, a classic script that cannot import plugin-utils; its test/client-helpers.test.js holds it to plugin-utils' output. The copies in nera-website and the starters went when they moved to plugin-search 3, which ships the script via getAssets
-- check: helpers
-  repo: (fleet)
-  item: escapeRegExp
-  reason: the browser side in nera-plugin-search's assets/search.js, a classic script that cannot import plugin-utils; its test/client-helpers.test.js holds it to plugin-utils' output. The copies in nera-website and the starters went when they moved to plugin-search 3, which ships the script via getAssets
