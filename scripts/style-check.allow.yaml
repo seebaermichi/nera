@@ -74,14 +74,18 @@
   item: .github/workflows/publish.yml
   reason: the declared nera-stan variant image-cache — an actions/cache step for plugin-images' .nera-cache of the fixture's photographs, which take minutes to encode cold
 - check: identical
+  repo: nera-starter-ansitz
+  item: .github/workflows/publish.yml
+  reason: the declared nera-stan variant image-cache — an actions/cache step for plugin-images' .nera-cache of the sample photographs, which take minutes to encode cold
+- check: identical
   repo: nera-theme-umwege
   item: .github/workflows/publish.yml
   reason: the declared nera-stan variant image-cache — an actions/cache step for plugin-images' .nera-cache of the fixture's photographs, which take minutes to encode cold
 - check: helpers
   repo: (fleet)
   item: escapeHtml
-  reason: the browser side in nera-plugin-search's assets/search.js, a classic script that cannot import plugin-utils; its test/client-helpers.test.js holds it to plugin-utils' output. The copies in nera-starter-ansitz's and nera-starter-umwege's theme/assets/js/search.js go when those starters move to plugin-search 3, which ships the script via getAssets (nera-website's went with its move)
+  reason: the browser side in nera-plugin-search's assets/search.js, a classic script that cannot import plugin-utils; its test/client-helpers.test.js holds it to plugin-utils' output. The copy in nera-starter-umwege's theme/assets/js/search.js goes when that starter moves to plugin-search 3, which ships the script via getAssets (nera-website's and nera-starter-ansitz's went with their move)
 - check: helpers
   repo: (fleet)
   item: escapeRegExp
-  reason: the browser side in nera-plugin-search's assets/search.js, a classic script that cannot import plugin-utils; its test/client-helpers.test.js holds it to plugin-utils' output. The copies in nera-starter-ansitz's and nera-starter-umwege's theme/assets/js/search.js go when those starters move to plugin-search 3, which ships the script via getAssets (nera-website's went with its move)
+  reason: the browser side in nera-plugin-search's assets/search.js, a classic script that cannot import plugin-utils; its test/client-helpers.test.js holds it to plugin-utils' output. The copy in nera-starter-umwege's theme/assets/js/search.js goes when that starter moves to plugin-search 3, which ships the script via getAssets (nera-website's and nera-starter-ansitz's went with their move)
