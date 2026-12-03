@@ -76,8 +76,8 @@ describe('findCopies', () => {
         expect(findCopies(path.join(workspace, 'site'))).toEqual([
             { file: 'theme/views/vendor/plugin-tags/partials/tag-cloud.pug', plugin: 'plugin-tags', source: 'views/partials/tag-cloud.pug' },
             { file: 'views/vendor/plugin-navigation/simple-navigation.pug', plugin: 'plugin-navigation', source: 'views/simple-navigation.pug' },
-            { file: 'theme/assets/js/search.js', plugin: 'plugin-search', source: 'views/search.js' },
-            { file: 'assets/js/contact-form.js', plugin: 'plugin-contact-form', source: 'views/contact-form.js' },
+            { file: 'theme/assets/js/search.js', plugin: 'plugin-search', source: 'views/search.js', shipped: 'assets/search.js' },
+            { file: 'assets/js/contact-form.js', plugin: 'plugin-contact-form', source: 'views/contact-form.js', shipped: 'assets/contact-form.js' },
         ])
     })
 

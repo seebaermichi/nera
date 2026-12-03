@@ -19,8 +19,10 @@ export const COPY_KINDS = ['starter', 'site']
 const VENDOR_DIRS = ['theme/views/vendor', 'views/vendor']
 const SCRIPT_DIRS = ['theme/assets/js', 'assets/js']
 
-// Client scripts a plugin publishes next to its views: consumer file name → plugin.
-// Inside the plugin package both live in `views/`.
+// Client scripts a plugin used to publish next to its views: consumer file name → plugin.
+// Inside the plugin package they lived in `views/`. Since plugin-search 3.0.0 and
+// plugin-contact-form 2.0.0 the script is in `assets/` and every build ships it to
+// `/_nera/<name>`, so a copy in a consumer is a leftover.
 export const COPIED_SCRIPTS = {
     'search.js': 'plugin-search',
     'contact-form.js': 'plugin-contact-form',
@@ -62,7 +64,7 @@ export function findCopies(dir) {
     for (const scripts of SCRIPT_DIRS) {
         for (const [name, plugin] of Object.entries(COPIED_SCRIPTS)) {
             if (fs.existsSync(path.join(dir, scripts, name))) {
-                copies.push({ file: `${scripts}/${name}`, plugin, source: `views/${name}` })
+                copies.push({ file: `${scripts}/${name}`, plugin, source: `views/${name}`, shipped: `assets/${name}` })
             }
         }
     }
@@ -172,7 +174,11 @@ export function checkCopies(repos, { workspace }) {
                 const original = source.read(copy.source)
                 if (original === null) {
                     counts.missing++
-                    out.findings.push({ check: 'copies', repo: repo.name, item: copy.file, detail: `${at} has no \`${copy.source}\`` })
+                    const leftover = copy.shipped && source.read(copy.shipped) !== null
+                    const detail = leftover
+                        ? `${at} ships \`${copy.shipped}\` itself to \`/_nera/\`: delete the copy`
+                        : `${at} has no \`${copy.source}\``
+                    out.findings.push({ check: 'copies', repo: repo.name, item: copy.file, detail })
                 } else if (contentHash(original) === contentHash(fs.readFileSync(path.join(repo.dir, copy.file), 'utf8'))) {
                     counts.same++
                 } else {
