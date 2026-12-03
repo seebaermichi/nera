@@ -1,22 +1,20 @@
-//- The shell every page type extends. Blocks: head, main, footer.
+//- The shell every page type extends. Blocks: head, header, main, footer,
+//- scripts. A site that overrides this one file reshells every page type at
+//- once; its own layout includes partials/helpers.pug first, as this one does.
 include ../partials/helpers.pug
 doctype html
-html(lang=pageLang(meta))
+html(lang=pageLang({ meta }))
     head
-        meta(charset='utf-8')
-        meta(name='viewport' content='width=device-width, initial-scale=1')
-        title= meta.title ? `${meta.title} – ${app.name}` : app.name
-        if meta.description
-            meta(name='description' content=meta.description)
-        include ../partials/tokens.pug
-        link(rel='stylesheet' href='/css/theme.css')
-        include ../partials/head-extra.pug
+        include ../partials/head.pug
         block head
     body
         a.skip-link(href='#main')= t('Skip to content')
+        block header
+            include ../partials/header.pug
         main#main.site-main
             block main
                 != content
         block footer
-            footer.site-footer
-                include ../partials/footer-extra.pug
+            include ../partials/footer.pug
+        block scripts
+            include ../partials/scripts.pug

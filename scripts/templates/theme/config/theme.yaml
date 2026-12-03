@@ -2,7 +2,7 @@
 # any of them in its own config/theme.yaml; the rest keep these values.
 tokens:
     color:
-        bg: '#ffffff'
+        bg: '#fff'
         text: '#1b1b1f'
         accent: '#0b57d0'
     font:

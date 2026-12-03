@@ -1,0 +1,7 @@
+//- The site header: the brand link to the home page of the page's language,
+//- and the main navigation (seam nav-main.pug).
+header.site-header
+    .site-header__inner
+        a.site-header__brand(href=homeHref(pageLang({ meta })))= app.name
+        nav.site-header__nav(aria-label=t('Main navigation'))
+            include nav-main.pug

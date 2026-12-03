@@ -9,7 +9,7 @@
 
 body {
     margin: 0;
-    background: var(--theme-color-bg, #ffffff);
+    background: var(--theme-color-bg, #fff);
     color: var(--theme-color-text, #1b1b1f);
     font-family: var(--theme-font-body, system-ui, sans-serif);
     line-height: 1.6;
@@ -28,9 +28,23 @@ a {
     position: static;
 }
 
+.site-header__inner,
 .site-main,
-.site-footer {
+.site-footer__inner {
     max-width: 42rem;
     margin: 0 auto;
     padding: 1.5rem 1rem;
+}
+
+.site-header__inner {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    align-items: baseline;
+    justify-content: space-between;
+}
+
+.site-header__brand {
+    font-weight: 700;
+    text-decoration: none;
 }

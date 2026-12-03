@@ -6,6 +6,7 @@ import pug from 'pug'
 import { tempDir } from '@nera-static/test-utils'
 import { formatPackage, mergePackage, newRepo, PACKAGE_KEYS, placeholders, TEMPLATES } from '../scripts/new-repo.js'
 import { GITIGNORE_ADDITIONS, gitignoreLines } from '../scripts/style-check/hygiene.js'
+import { runStan, stanBin } from '../scripts/style-check/stan.js'
 
 const script = path.resolve(import.meta.dirname, '../scripts/new-repo.js')
 
@@ -58,8 +59,14 @@ const THEME = [
     'views/layouts/layout.pug',
     'views/pages/default.pug',
     'views/partials/footer-extra.pug',
+    'views/partials/footer.pug',
     'views/partials/head-extra.pug',
+    'views/partials/head.pug',
+    'views/partials/header.pug',
     'views/partials/helpers.pug',
+    'views/partials/nav-main.pug',
+    'views/partials/scripts-extra.pug',
+    'views/partials/scripts.pug',
     'views/partials/tokens.pug',
 ]
 
@@ -76,8 +83,9 @@ const STARTER = [
     'theme/views/pages/default.pug',
 ]
 
-// What the tool kind adds: an entry point on a plugin-utils subpath and its test.
+// What the tool kind adds: the README, an entry point on a plugin-utils subpath and its test.
 const TOOL = [
+    'README.md',
     'src/index.js',
     'test/index.test.js',
 ]
@@ -267,7 +275,7 @@ describe('new-repo.js theme', () => {
         const tokens = { color: { accent: '#006400', nested: { x: 1 }, list: ['a'], bad: 'red}' }, size: { gap: 2 }, 'a b': { c: 'd' } }
         const views = path.join(TEMPLATES, 'theme', 'views', 'partials')
         const html = pug.render('include helpers.pug\ninclude tokens.pug', { filename: path.join(views, 'x.pug'), app: { theme: { config: { tokens } } } })
-        expect(html).toBe('<style>:root { --theme-color-accent: #006400; --theme-size-gap: 2; }</style>')
+        expect(html).toBe('<style>:root{--theme-color-accent:#006400;--theme-size-gap:2;}</style>')
     })
 
     it('appends a block of the theme additions to the canonical .gitignore', () => {
@@ -392,4 +400,18 @@ describe('new-repo.js refusals', () => {
         expect(result.error).toContain('common/package.json: not valid JSON')
         expect(fs.existsSync(path.join(parent, 'nera-demo'))).toBe(false)
     })
+})
+
+describe('the rendered templates under nera-stan', () => {
+    const bin = stanBin()
+
+    for (const [kind, name] of [['plugin', 'nera-plugin-demo'], ['theme', 'nera-theme-demo'], ['starter', 'nera-starter-demo'], ['tool', 'nera-demo']]) {
+        it(`writes a ${kind} repo nera-stan finds nothing in`, () => {
+            expect(bin).not.toBeNull()
+            expect(run(kind, name, '--dir', parent).status).toBe(0)
+            const { status, lines, summary } = runStan(bin, path.join(parent, name))
+            expect(lines).toEqual([])
+            expect({ status, summary }).toEqual({ status: 0, summary: 'nera-stan: 0 problems (0 fixable with --fix)' })
+        })
+    }
 })

@@ -1,0 +1,10 @@
+//- The <head> content: meta, title, the stylesheet, the tokens, and the
+//- head-extra seam last.
+meta(charset='utf-8')
+meta(name='viewport' content='width=device-width, initial-scale=1')
+title= [...new Set([meta.title, app.name].filter(Boolean))].join(' – ')
+if meta.description
+    meta(name='description' content=meta.description)
+link(rel='stylesheet' href='/css/theme.css')
+include tokens.pug
+include head-extra.pug

@@ -1,4 +1,5 @@
 //- The design tokens of config/theme.yaml as --theme-* custom properties, in
-//- one inline <style>, built by neraTheme.tokenRule() (helpers.pug).
+//- one inline <style>, built by neraTheme.tokenRule() (helpers.pug), which
+//- drops every name and value that could break out of the rule.
 if neraTheme.tokenRule()
     style!= neraTheme.tokenRule()
