@@ -67,7 +67,10 @@ describe('repo discovery', () => {
         cleanRepo('nera-plugin-tags')
         cleanRepo('nera-platform')
         cleanRepo('nera-plugin-main-navigation')
+        cleanRepo('nera-installer')
+        cleanRepo('nera-pro-01a1')
         write({
+            'nera-pro-01a1/.git': 'gitdir: ../nera-pro/.git/worktrees/nera-pro-01a1\n',
             'nera-stan/.git/HEAD': 'ref: refs/heads/main\n',
             'nera-empty/README.md': '# nothing\n',
             'pug/package.json': {},
@@ -84,8 +87,11 @@ describe('repo discovery', () => {
             ['nera-stan', 'library', true],
         ])
         expect(found.find((r) => r.name === 'nera-stan').pkg).toBeNull()
-        expect(skipped.map((s) => s.name)).toEqual(['nera-empty', 'nera-platform', 'nera-plugin-main-navigation', 'nera-pro'])
+        expect(skipped.map((s) => s.name)).toEqual([
+            'nera-empty', 'nera-installer', 'nera-platform', 'nera-plugin-main-navigation', 'nera-pro', 'nera-pro-01a1',
+        ])
         expect(skipped.find((s) => s.name === 'nera-plugin-main-navigation').reason).toBe('archived')
+        expect(skipped.find((s) => s.name === 'nera-pro-01a1').reason).toBe('git worktree of another checkout')
     })
 
     it('keeps a repo with an unreadable package.json and carries the error', () => {
@@ -160,7 +166,7 @@ describe('husky', () => {
 
     it('notes a checkout git cannot read instead of failing the run', () => {
         cleanRepo('nera-plugin-broken')
-        write({ 'nera-plugin-broken/.git': 'gitdir: /nowhere\n' })
+        write({ 'nera-plugin-broken/.git/HEAD': 'not a ref\n' })
 
         const out = checkHusky(repos())
 

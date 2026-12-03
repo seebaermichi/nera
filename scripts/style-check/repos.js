@@ -6,9 +6,14 @@ import path from 'node:path'
 // Folders that look like Nera repos but are not checked, with the reason the report
 // prints for them.
 export const EXCLUDED = {
+    'nera-installer': 'deprecated in favour of @nera-static/nera, no further releases',
     'nera-platform': 'planning docs only, no code',
     'nera-plugin-main-navigation': 'archived',
 }
+
+// A linked git worktree (`git worktree add`) holds a `.git` file, not a folder: a
+// second checkout of a repo the workspace already has, such as nera-pro-<issue id>/.
+const WORKTREE = 'git worktree of another checkout'
 
 // nera-pro is a private app: only its Node format plane takes part, and only in the
 // helper scan (its own conventions are not the fleet's).
@@ -55,14 +60,22 @@ const isDir = (p) => {
     }
 }
 
+const isWorktree = (dir) => {
+    try {
+        return fs.statSync(path.join(dir, '.git')).isFile()
+    } catch {
+        return false
+    }
+}
+
 const isRepoFolder = (dir) =>
     fs.existsSync(path.join(dir, 'package.json')) || fs.existsSync(path.join(dir, '.git'))
 
 /**
  * Find the Nera repos in a workspace: every folder `generator` or `nera-*` with a
  * package.json or a git checkout (so a fresh `/new-repo` repo such as nera-stan
- * counts before it has a package.json), except the EXCLUDED ones. nera-pro takes
- * part only through nera-pro/file-service, and only in the helper scan.
+ * counts before it has a package.json), except the EXCLUDED ones and git worktrees.
+ * nera-pro takes part only through nera-pro/file-service, and only in the helper scan.
  * @param {string} workspace absolute path of the workspace root
  * @returns {{ repos: Array<{ name: string, dir: string, kind: string, pkg: object|null,
  *   pkgError?: string, hygiene: boolean }>, skipped: Array<{ name: string, reason: string }> }}
@@ -77,6 +90,10 @@ export function findRepos(workspace) {
         if (!isDir(dir)) continue
         if (EXCLUDED[name]) {
             skipped.push({ name, reason: EXCLUDED[name] })
+            continue
+        }
+        if (isWorktree(dir)) {
+            skipped.push({ name, reason: WORKTREE })
             continue
         }
         if (name === 'nera-pro') {
