@@ -246,7 +246,7 @@ describe('.gitignore', () => {
         ])
     })
 
-    it('reports canonical lines missing and lines beyond the canonical file and the kind additions', () => {
+    it('reports canonical lines missing and lists the lines beyond the canonical file and the kind additions', () => {
         write({ [CANONICAL_GITIGNORE]: '# Dependencies\nnode_modules/\n\n.env\nplans/\n/.claude/\n' })
         cleanRepo('nera-plugin-a')
         cleanRepo('nera-theme-a')
@@ -257,11 +257,12 @@ describe('.gitignore', () => {
         })
         fs.rmSync(path.join(workspace, 'nera-plugin-none/.gitignore'))
 
-        expect(checkGitignore(repos(), { workspace }).findings.map((f) => [f.repo, f.item, f.detail])).toEqual([
+        const out = checkGitignore(repos(), { workspace })
+        expect(out.findings.map((f) => [f.repo, f.item, f.detail])).toEqual([
             ['nera-plugin-a', 'plans', 'missing'],
-            ['nera-plugin-a', 'yarn-error.log*', 'extra'],
             ['nera-plugin-none', '.gitignore', 'missing'],
         ])
+        expect(out.tables[0].rows).toEqual([['nera-plugin-a', '`yarn-error.log*`']])
     })
 
     it('allows a kind\'s additions only to repos of that kind', () => {
@@ -278,11 +279,10 @@ describe('.gitignore', () => {
             'nera-plugin-a/.gitignore': `node_modules/\n${block}`,
         })
 
-        expect(checkGitignore(repos(), { workspace }).findings.map((f) => [f.repo, f.item, f.detail])).toEqual([
-            ['nera-plugin-a', '/public', 'extra'],
-            ['nera-plugin-a', '/theme/assets/search-index*.json', 'extra'],
-            ['nera-plugin-a', 'test/site/theme/assets/search-index*.json', 'extra'],
-            ['nera-plugin-a', 'public', 'extra'],
+        const out = checkGitignore(repos(), { workspace })
+        expect(out.findings).toEqual([])
+        expect(out.tables[0].rows).toEqual([
+            ['nera-plugin-a', '`/public`, `/theme/assets/search-index*.json`, `test/site/theme/assets/search-index*.json`, `public`'],
         ])
     })
 
