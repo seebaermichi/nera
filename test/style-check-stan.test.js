@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import path from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { tempDir, writeFiles } from '@nera-static/test-utils'
 import { findRepos } from '../scripts/style-check/repos.js'
 import { checkStan, stanBin } from '../scripts/style-check/stan.js'
+import { styleCheck } from '../scripts/style-check.js'
 
 let workspace
 
@@ -50,10 +52,24 @@ describe('nera-stan in each repo', () => {
         ])
     })
 
-    it('notes once, without a finding, when nera-stan is not installed', () => {
-        const out = checkStan(findRepos(workspace).repos, { stanBin: null })
-        expect(out.findings).toEqual([])
-        expect(out.notes).toEqual([{ check: 'stan', repo: '(all)', detail: expect.stringContaining('not installed in generator/') }])
+    it('refuses to run without nera-stan instead of noting that nothing was linted', () => {
+        expect(() => checkStan(findRepos(workspace).repos, { stanBin: null })).toThrow(/not installed in generator\//)
+    })
+
+    it('makes style-check exit 2, without a report, when nera-stan is missing or --stan names no file', () => {
+        const allow = path.join(workspace, 'allow.yaml')
+        expect(styleCheck({ workspace, allow, stan: null })).toEqual({
+            code: 2,
+            error: 'style-check: @nera-static/stan is not installed in generator/ (run npm ci there)',
+        })
+
+        const script = path.resolve(import.meta.dirname, '../scripts/style-check.js')
+        const missing = path.join(workspace, 'no-stan.js')
+        const result = spawnSync(process.execPath, [script, '--workspace', workspace, '--stan', missing], {
+            encoding: 'utf8',
+            env: { ...process.env, GITHUB_STEP_SUMMARY: '' },
+        })
+        expect([result.status, result.stdout, result.stderr.trim()]).toEqual([2, '', `style-check: nera-stan bin ${missing} not found`])
     })
 
     it('finds the generator\'s own nera-stan', () => {

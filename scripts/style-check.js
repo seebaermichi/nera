@@ -26,7 +26,8 @@
 // style guide or nera-stan's README names, or one with a filed follow-up.
 //
 // Exit 0 without a gap, 1 with one, 2 when the workspace is missing or holds no Nera
-// repo (checking nothing is not "all fine") or on a usage error. In GitHub Actions the
+// repo, when nera-stan is not installed in generator/ or --stan names no file
+// (checking nothing is not "all fine"), or on a usage error. In GitHub Actions the
 // report is also appended to $GITHUB_STEP_SUMMARY.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -71,6 +72,12 @@ export function styleCheck({ workspace, allow, stan = stanBin() }) {
     const { repos, skipped } = findRepos(workspace)
     if (!repos.length) {
         return { code: 2, error: `style-check: workspace ${workspace} contains no Nera repo` }
+    }
+    // Without nera-stan no repo is linted and every declared variant goes unchecked,
+    // so a missing bin is a setup error, never a note.
+    if (!stan || !fs.existsSync(stan)) {
+        const what = stan ? `nera-stan bin ${stan} not found` : '@nera-static/stan is not installed in generator/ (run npm ci there)'
+        return { code: 2, error: `style-check: ${what}` }
     }
     const allowList = loadAllowList(allow)
     const used = new Set()

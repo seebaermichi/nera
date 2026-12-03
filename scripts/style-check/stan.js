@@ -50,18 +50,15 @@ function ruleCounts(lines) {
 /**
  * nera-stan over every fleet repo (D3: "fails on any failing nera-stan"): a repo
  * whose run exits non-zero is one finding, with nera-stan's summary and the rule ids
- * it reported. Without the generator's nera-stan (no `npm ci` in generator/) the
- * check is skipped with one note.
+ * it reported. The bin is required: style-check.js exits 2 without one, since a run
+ * that lints nothing is not "no gap".
  * @param {Array} repos the repos of findRepos()
  * @param {{ stanBin?: string|null }} [ctx] tests pass their own bin
  */
 export function checkStan(repos, ctx = {}) {
     const out = { findings: [], notes: [], tables: [] }
     const bin = 'stanBin' in ctx ? ctx.stanBin : stanBin()
-    if (!bin) {
-        out.notes.push({ check: 'stan', repo: '(all)', detail: '@nera-static/stan is not installed in generator/ (run npm ci there), so no repo was checked' })
-        return out
-    }
+    if (!bin) throw new Error('style-check: @nera-static/stan is not installed in generator/ (run npm ci there)')
     for (const repo of repos.filter((r) => r.hygiene)) {
         const { status, lines, summary } = runStan(bin, repo.dir)
         if (status === 0) continue
