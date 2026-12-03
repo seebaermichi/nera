@@ -85,3 +85,7 @@
   repo: nera-starter-blank
   item: eslint.config.js
   reason: the first starter on nera-stan lints with its @nera-static/stan export; the other starters keep the pre-stan config until each moves to nera-stan, and the starter that makes the stan config the majority removes this entry
+- check: identical
+  repo: nera-starter-blog
+  item: eslint.config.js
+  reason: the second starter on nera-stan, like nera-starter-blank; removed with it by the starter that makes the stan config the majority
