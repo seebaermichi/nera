@@ -412,6 +412,6 @@ describe('the rendered templates under nera-stan', () => {
             const { status, lines, summary } = runStan(bin, path.join(parent, name))
             expect(lines).toEqual([])
             expect({ status, summary }).toEqual({ status: 0, summary: 'nera-stan: 0 problems (0 fixable with --fix)' })
-        })
+        }, 30_000) // nera-stan lints the whole repo in its own process: seconds under a parallel run
     }
 })
