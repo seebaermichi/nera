@@ -16,7 +16,9 @@
 // `nera-stan.variants` is nera-stan's to check); a repo template that differs from the
 // fleet; a copied plugin view or script that differs from the installed plugin; a
 // failing nera-stan run; and the hygiene gaps (LICENSE, husky, a missing engines.node,
-// CHANGELOG.md or a plugin's config not shipped, a missing canonical .gitignore line).
+// CHANGELOG.md or a plugin's config not shipped, a missing canonical .gitignore line,
+// and a .gitignore line beyond the canonical file, the kind's additions and the repo's
+// named ones, since nera-stan skips whatever the .gitignore ignores).
 // Information never fails the run: candidates for plugin-utils (a name two repos
 // define), copies found only in nera-pro/file-service, "could not check" notes (a
 // fresh CI clone lacks an input) and the context tables. A deliberate deviation is an

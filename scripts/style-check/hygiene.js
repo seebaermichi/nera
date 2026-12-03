@@ -23,6 +23,25 @@ export const GITIGNORE_ADDITIONS = {
     site: ['public'],
 }
 
+// Lines one repo adds for its own build output, each with the reason it stays out of
+// git. Every other line beyond the canonical file and the kind's additions is a gap:
+// nera-stan takes the repo's .gitignore as its ignore list, so an unexplained line
+// (say `src/`) switches nera-stan off for those files without any report.
+export const GITIGNORE_REPO_ADDITIONS = {
+    generator: {
+        public: 'the build output of the engine\'s bundled demo site (npm run render)',
+        '*.tgz': 'npm pack tarballs of the engine, installed by path to try a release before it is tagged',
+    },
+    'nera-mcp': {
+        '*.mcpb': 'the Desktop extension bundle `npm run mcpb` writes into the repo root',
+        '/docs': 'written by prepack (scripts/fetch-docs.js) and shipped through `files`, never committed',
+        '/skills': 'written by prepack (scripts/sync-skill.js) and shipped through `files`, never committed',
+    },
+    'nera-website': {
+        '.theme-demos': 'the theme demo sites scripts/theme-demos.js builds for deploy.yml, never committed',
+    },
+}
+
 const LICENSE_FILES = ['LICENSE', 'LICENSE.md', 'LICENSE.txt']
 const LICENSE_LINE = /^Copyright \(c\) \d{4}(-\d{4})? Michael Becker$/
 const HUSKY_HOOKS = ['.husky/pre-commit', '.husky/pre-push']
@@ -179,11 +198,12 @@ export function gitignoreLines(text) {
 
 /**
  * The repo's .gitignore against the canonical one of the templates. A canonical line
- * it lacks is a finding: it may leak `.env` or an internal file into a commit. Lines
- * beyond the canonical file and its kind's additions are the repo's own build output
- * (a demo site, tarballs, a bundle) and cannot break the handwriting, so they are
- * listed in a table, not judged. Without the canonical file (a workspace without
- * generator/) the check is skipped with one note, never a finding per repo.
+ * it lacks is a finding: it may leak `.env` or an internal file into a commit. A line
+ * beyond the canonical file, its kind's additions and its own named additions
+ * (GITIGNORE_REPO_ADDITIONS) is a finding too: nera-stan ignores what the .gitignore
+ * ignores, so the line would hide those files from it. Without the canonical file (a
+ * workspace without generator/) the check is skipped with one note, never a finding
+ * per repo.
  * @param {Array} repos
  * @param {{ workspace: string }} ctx
  */
@@ -195,7 +215,6 @@ export function checkGitignore(repos, { workspace }) {
         return out
     }
     const canonical = new Set(gitignoreLines(fs.readFileSync(canonicalFile, 'utf8')))
-    const own = { caption: 'Repo-specific `.gitignore` lines (beyond the canonical file and the kind\'s additions)', header: ['repo', 'lines'], rows: [] }
     for (const repo of checked(repos)) {
         const file = path.join(repo.dir, '.gitignore')
         const add = (item, detail) => out.findings.push({ check: 'gitignore', repo: repo.name, item, detail })
@@ -204,12 +223,15 @@ export function checkGitignore(repos, { workspace }) {
             continue
         }
         const lines = new Set(gitignoreLines(fs.readFileSync(file, 'utf8')))
-        const allowed = new Set([...canonical, ...GITIGNORE_ADDITIONS.all, ...(GITIGNORE_ADDITIONS[repo.kind] || [])])
+        const allowed = new Set([
+            ...canonical,
+            ...GITIGNORE_ADDITIONS.all,
+            ...(GITIGNORE_ADDITIONS[repo.kind] || []),
+            ...Object.keys(GITIGNORE_REPO_ADDITIONS[repo.name] || {}),
+        ])
         for (const line of canonical) if (!lines.has(line)) add(line, 'missing')
-        const extra = [...lines].filter((line) => !allowed.has(line))
-        if (extra.length) own.rows.push([repo.name, extra.map((line) => `\`${line}\``).join(', ')])
+        for (const line of lines) if (!allowed.has(line)) add(line, 'extra (nera-stan skips the files it ignores)')
     }
-    out.tables.push(own)
     return out
 }
 

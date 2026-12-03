@@ -12,6 +12,7 @@ import {
     checkChangelogFiles,
     checkPluginConfig,
     checkGitignore,
+    GITIGNORE_REPO_ADDITIONS,
     gitignoreLines,
 } from '../scripts/style-check/hygiene.js'
 import { loadAllowList, applyAllowList } from '../scripts/style-check/report.js'
@@ -248,7 +249,7 @@ describe('.gitignore', () => {
         ])
     })
 
-    it('reports canonical lines missing and lists the lines beyond the canonical file and the kind additions', () => {
+    it('reports canonical lines missing and lines beyond the canonical file and the kind additions', () => {
         write({ [CANONICAL_GITIGNORE]: '# Dependencies\nnode_modules/\n\n.env\nplans/\n/.claude/\n' })
         cleanRepo('nera-plugin-a')
         cleanRepo('nera-theme-a')
@@ -259,12 +260,11 @@ describe('.gitignore', () => {
         })
         fs.rmSync(path.join(workspace, 'nera-plugin-none/.gitignore'))
 
-        const out = checkGitignore(repos(), { workspace })
-        expect(out.findings.map((f) => [f.repo, f.item, f.detail])).toEqual([
+        expect(checkGitignore(repos(), { workspace }).findings.map((f) => [f.repo, f.item, f.detail])).toEqual([
             ['nera-plugin-a', 'plans', 'missing'],
+            ['nera-plugin-a', 'yarn-error.log*', 'extra (nera-stan skips the files it ignores)'],
             ['nera-plugin-none', '.gitignore', 'missing'],
         ])
-        expect(out.tables[0].rows).toEqual([['nera-plugin-a', '`yarn-error.log*`']])
     })
 
     it('allows a kind\'s additions only to repos of that kind', () => {
@@ -281,11 +281,31 @@ describe('.gitignore', () => {
             'nera-plugin-a/.gitignore': `node_modules/\n${block}`,
         })
 
-        const out = checkGitignore(repos(), { workspace })
-        expect(out.findings).toEqual([])
-        expect(out.tables[0].rows).toEqual([
-            ['nera-plugin-a', '`/public`, `/theme/assets/search-index*.json`, `test/site/theme/assets/search-index*.json`, `public`'],
+        expect(checkGitignore(repos(), { workspace }).findings.map((f) => [f.repo, f.item])).toEqual([
+            ['nera-plugin-a', '/public'],
+            ['nera-plugin-a', '/theme/assets/search-index*.json'],
+            ['nera-plugin-a', 'test/site/theme/assets/search-index*.json'],
+            ['nera-plugin-a', 'public'],
         ])
+    })
+
+    it('allows a repo\'s named additions only to that repo, each with a reason, and reports any other line', () => {
+        write({ [CANONICAL_GITIGNORE]: 'node_modules/\n' })
+        cleanRepo('nera-mcp')
+        cleanRepo('nera-plugin-a')
+        write({
+            'nera-mcp/.gitignore': 'node_modules/\n*.mcpb\n/docs/\n/skills/\n',
+            // A line like src/ hides the plugin's code from nera-stan, which lints what git tracks.
+            'nera-plugin-a/.gitignore': 'node_modules/\n*.mcpb\nsrc/\n',
+        })
+
+        expect(checkGitignore(repos(), { workspace }).findings.map((f) => [f.repo, f.item])).toEqual([
+            ['nera-plugin-a', '*.mcpb'],
+            ['nera-plugin-a', 'src'],
+        ])
+        for (const lines of Object.values(GITIGNORE_REPO_ADDITIONS)) {
+            for (const reason of Object.values(lines)) expect(reason).toMatch(/\w{3,}.* \w{3,}/)
+        }
     })
 
     it('ignores comments and blank lines and drops a trailing slash, never a leading one', () => {
