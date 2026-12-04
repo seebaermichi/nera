@@ -20,14 +20,6 @@
   item: dist
   reason: dist/ is the committed esbuild output, which nera-stan's named variant dist-check (test.yml) holds current
 - check: stan
-  repo: nera-plugin-utils
-  item: nera-stan
-  reason: not on nera-stan yet (93 problems, mostly comma-dangle and test-no-chdir); follow-up issue 01a23d8d-71bf-70e8-85f2-f3a5be7330cb
-- check: identical
-  repo: nera-plugin-utils
-  item: eslint.config.js
-  reason: the pre-stan ESLint config until the repo lints with nera-stan; follow-up issue 01a23d8d-71bf-70e8-85f2-f3a5be7330cb
-- check: stan
   repo: nera-test-utils
   item: nera-stan
   reason: not on nera-stan yet (188 problems, mostly max-len); follow-up issue 01a23d8d-73f6-7348-ab6d-65fb7556282e
