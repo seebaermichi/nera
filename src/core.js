@@ -53,9 +53,18 @@ export const defaultSettings = {
 // exact same folders the build uses (see resolveSiteModel). Pass `warn: true`
 // to emit the one-time legacy-root deprecation notice; loadAppData does, a
 // read-only caller does not.
+//
+// `exists(name)` answers the two probes (`'theme'`, `'views'`, relative to
+// `cwd`); it defaults to a disk check under `cwd`. A caller whose site is not
+// on disk — nera-mcp's hosted mode reads a repository tree — passes its own.
 export const computeFolders = (
     appConfig = {},
-    { settings = defaultSettings, cwd = process.cwd(), warn = false } = {},
+    {
+        settings = defaultSettings,
+        cwd = process.cwd(),
+        warn = false,
+        exists = (name) => fs.existsSync(path.join(cwd, name)),
+    } = {},
 ) => {
     const baseFolders = settings?.folders || defaultSettings.folders
     const folders = {
@@ -64,12 +73,11 @@ export const computeFolders = (
         config: baseFolders.config,
     }
 
-    const themeFolderExists = fs.existsSync(path.join(cwd, 'theme'))
+    const themeFolderExists = exists('theme')
     // A site that names a theme package but has no presentation of its own —
     // neither `theme/` nor a legacy root `views/` — takes the theme layout too:
     // the theme supplies every view, and a later override lands in `theme/`.
-    const themeOnly =
-        Boolean(appConfig.theme) && !fs.existsSync(path.join(cwd, 'views'))
+    const themeOnly = Boolean(appConfig.theme) && !exists('views')
     const usesDefault = (key) =>
         folders[key] === defaultSettings.folders[key] &&
         appConfig.folders?.[key] === undefined

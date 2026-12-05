@@ -7,6 +7,7 @@ import {
     getPagesData,
     defaultSettings,
     normalizeBasePath,
+    computeFolders,
 } from '../src/core.js'
 
 // One fixture site for the whole file; tempDir removes it afterwards.
@@ -478,5 +479,57 @@ describe('normalizeBasePath', () => {
 
     it('preserves an already-normalised nested path', () => {
         expect(normalizeBasePath('/foo/bar')).toBe('/foo/bar')
+    })
+})
+
+describe('computeFolders', () => {
+    // A cwd that does not exist: any disk probe would answer "no", so a
+    // theme layout here can only come from the `exists` predicate.
+    const NO_DISK = path.join(TMP_DIR, 'not-on-disk')
+
+    it('asks `exists` for theme/ instead of the disk', () => {
+        const asked = []
+        const exists = (name) => {
+            asked.push(name)
+            return name === 'theme'
+        }
+        const folders = computeFolders({}, { cwd: NO_DISK, exists })
+
+        expect(folders.views).toBe('./theme/views')
+        expect(folders.assets).toBe('./theme/assets')
+        expect(asked).toEqual(['theme'])
+    })
+
+    it('keeps ./views when `exists` reports views/ for a theme site', () => {
+        const asked = []
+        const exists = (name) => {
+            asked.push(name)
+            return name === 'views'
+        }
+        const folders = computeFolders(
+            { theme: '@nera-static/theme-blog' },
+            { cwd: NO_DISK, exists },
+        )
+
+        expect(folders.views).toBe('./views')
+        expect(folders.assets).toBe('./assets')
+        expect(asked).toEqual(['theme', 'views'])
+    })
+
+    it('takes the theme layout when `exists` reports neither folder', () => {
+        const folders = computeFolders(
+            { theme: '@nera-static/theme-blog' },
+            { cwd: NO_DISK, exists: () => false },
+        )
+
+        expect(folders.views).toBe('./theme/views')
+    })
+
+    it('probes the disk under cwd by default', () => {
+        const site = tempDir('nera-core-folders-')
+        expect(computeFolders({}, { cwd: site }).views).toBe('./views')
+
+        writeFiles(site, { 'theme/views/.keep': '' })
+        expect(computeFolders({}, { cwd: site }).views).toBe('./theme/views')
     })
 })
