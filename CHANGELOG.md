@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.22.0] - 2026-12-10
+
+### Added
+
+-   `resolveSiteModel({ root })` and `resolveTheme({ root })` take an optional `root`, the folder nothing may be read or probed outside of (for a validator on an untrusted checkout). With it, an `app.yaml` whose real path leaves `root` is not read (`appConfigOutsideRoot: true`, empty config), and a local `theme:` or `NERA_THEME` outside it, or one whose `views/` links outside, throws `code: 'ERR_NERA_OUTSIDE_ROOT'` before anything there is probed; `resolveSiteModel` returns that as `themeError` plus the new `themeErrorCode`. The site's `config/theme.yaml` is read only inside `root`. A theme installed as a package stays allowed wherever it lives. Without `root` nothing changes, and the build never passes it.
+
+### Changed
+
+-   `@nera-static/plugin-utils` range raised to `^1.13.0` for `isInsideReal`.
+
 ## [4.21.0] - 2026-12-05
 
 ### Added

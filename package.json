@@ -1,6 +1,6 @@
 {
     "name": "@nera-static/core",
-    "version": "4.21.0",
+    "version": "4.22.0",
     "description": "The Nera static site generator engine — the build pipeline and the layered theme/view resolver, importable by the Nera CLI, @nera-static/validate and tooling",
     "main": "./src/index.js",
     "type": "module",
@@ -65,7 +65,7 @@
         "node": ">=22.12.0"
     },
     "dependencies": {
-        "@nera-static/plugin-utils": "^1.9.0",
+        "@nera-static/plugin-utils": "^1.13.0",
         "dotenv": "^18.0.4",
         "js-beautify": "^2.0.3",
         "markdown-it": "^15.0.0",

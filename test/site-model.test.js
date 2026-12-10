@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import path from 'node:path'
 import fs from 'node:fs/promises'
+import fssync from 'node:fs'
 import { tempDir, writeFiles } from '@nera-static/test-utils'
 import { resolveSiteModel } from '../src/site-model.js'
 
@@ -117,5 +118,94 @@ describe('resolveSiteModel', () => {
         expect(model.appConfigErrorLine).toBeNull()
         expect(model.appConfig).toEqual({})
         expect(model.roots).toHaveLength(1)
+    })
+})
+
+describe('resolveSiteModel with the root option', () => {
+    // <tmp>/site is the checkout (cwd and root); <tmp>/outside holds a config
+    // folder and a theme the site must not reach.
+    let site
+    let outside
+
+    beforeEach(async () => {
+        const tmpRoot = tempDir('nera-sitemodel-root-')
+        site = path.join(tmpRoot, 'site')
+        outside = path.join(tmpRoot, 'outside')
+        await fs.mkdir(site)
+        await fs.mkdir(path.join(outside, 'config'), { recursive: true })
+        await fs.mkdir(path.join(outside, 'views'))
+        await fs.writeFile(
+            path.join(outside, 'config', 'app.yaml'),
+            'name: Secret\n',
+        )
+    })
+
+    afterEach(() => {
+        vi.unstubAllEnvs()
+        vi.restoreAllMocks()
+    })
+
+    it('does not read an app.yaml whose config folder links outside', async () => {
+        await fs.symlink(path.join(outside, 'config'), path.join(site, 'config'))
+        const read = vi.spyOn(fssync, 'readFileSync')
+
+        const model = resolveSiteModel({ cwd: site, root: site })
+
+        expect(model.appConfigOutsideRoot).toBe(true)
+        expect(model.appConfig).toEqual({})
+        expect(model.appConfigError).toBeNull()
+        expect(read).not.toHaveBeenCalledWith(
+            path.join(site, 'config', 'app.yaml'),
+            expect.anything(),
+        )
+    })
+
+    it('reads the same linked app.yaml when no root is given', async () => {
+        await fs.symlink(path.join(outside, 'config'), path.join(site, 'config'))
+
+        const model = resolveSiteModel({ cwd: site })
+
+        expect(model.appConfigOutsideRoot).toBe(false)
+        expect(model.appConfig).toEqual({ name: 'Secret' })
+    })
+
+    it('reports a local theme outside the root as themeErrorCode ERR_NERA_OUTSIDE_ROOT', async () => {
+        await writeFiles(site, { 'config/app.yaml': 'theme: ../outside\n' })
+
+        const model = resolveSiteModel({ cwd: site, root: site })
+
+        expect(model.appConfigOutsideRoot).toBe(false)
+        expect(model.theme).toBeNull()
+        expect(model.themeErrorCode).toBe('ERR_NERA_OUTSIDE_ROOT')
+        expect(model.themeError).toEqual(expect.stringContaining('"../outside"'))
+        expect(model.themeError).not.toContain(outside)
+        expect(model.roots).toHaveLength(1)
+    })
+
+    it('reports a NERA_THEME outside the root the same way', async () => {
+        vi.stubEnv('NERA_THEME', '../outside')
+
+        const model = resolveSiteModel({ cwd: site, root: site })
+
+        expect(model.themeErrorCode).toBe('ERR_NERA_OUTSIDE_ROOT')
+    })
+
+    it('leaves themeErrorCode null for a theme error without a code', async () => {
+        await writeFiles(site, { 'config/app.yaml': 'theme: ./missing\n' })
+
+        const model = resolveSiteModel({ cwd: site, root: site })
+
+        expect(model.themeError).toEqual(expect.stringContaining('missing'))
+        expect(model.themeErrorCode).toBeNull()
+    })
+
+    it('resolves a theme outside the site as before when no root is given', async () => {
+        await writeFiles(site, { 'config/app.yaml': 'theme: ../outside\n' })
+
+        const model = resolveSiteModel({ cwd: site })
+
+        expect(model.themeError).toBeNull()
+        expect(model.themeErrorCode).toBeNull()
+        expect(model.roots).toHaveLength(2)
     })
 })

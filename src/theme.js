@@ -7,6 +7,7 @@ import {
     requireFromSite,
     themePackage,
 } from '@nera-static/plugin-utils/packages'
+import { isInsideReal } from '@nera-static/plugin-utils/files'
 import { isPlainObject } from '@nera-static/plugin-utils/values'
 
 // Theme discovery: turn `app.theme` into the root of an installed theme.
@@ -34,10 +35,20 @@ import { isPlainObject } from '@nera-static/plugin-utils/values'
 // another design without editing app.yaml (`NERA_THEME=./themes/classic nera
 // build`). It is read here, the one place every consumer resolves a theme
 // through, so build, dev and validate (via resolveSiteModel) all agree on it.
+//
+// `siteRoot`, when given (the `root` option), is the folder nothing may be read
+// or probed outside of — a validator running on an untrusted checkout passes
+// it. A local theme whose real path leaves it, or whose views/ does, throws an
+// error with `code: 'ERR_NERA_OUTSIDE_ROOT'` BEFORE anything there is probed,
+// since the existence check itself would leak. A package theme is trusted: its
+// own root is where its files may live, so an `npm link`ed or hoisted theme
+// keeps working. The site's config/theme.yaml is read only inside `siteRoot`.
+// Without `siteRoot` nothing is checked, as before.
 export function resolveTheme({
     app,
     cwd = process.cwd(),
     env = process.env,
+    root: siteRoot,
 } = {}) {
     const spec = themeSpec(app, env)
     if (!spec) return null
@@ -51,6 +62,13 @@ export function resolveTheme({
     const viewsRoot = path.join(root, 'views')
     const assetsRoot = path.join(root, 'assets')
 
+    // Where the theme's own files may live: the site for a local theme, the
+    // package root for an installed one (D3). Null means nothing is checked.
+    const themeBound = siteRoot === undefined ? null : isLocal ? siteRoot : root
+    if (themeBound !== null && !isInsideReal(themeBound, viewsRoot)) {
+        throw outsideRootError(spec)
+    }
+
     if (!fs.existsSync(viewsRoot)) {
         throw new Error(
             `theme: "${spec}" resolved to ${siteRelative(cwd, root)}, but it ` +
@@ -60,7 +78,7 @@ export function resolveTheme({
         )
     }
 
-    const config = loadThemeConfig(root, app, cwd)
+    const config = loadThemeConfig(root, app, cwd, { siteRoot, themeBound })
 
     return {
         name: spec,
@@ -92,6 +110,19 @@ function siteRelative(cwd, root) {
     return path.relative(from, to) || '.'
 }
 
+// The error for a local theme outside the `root` option. It quotes the spec as
+// written, never the path it resolves to, so a validator's finding reveals
+// nothing about the machine it runs on.
+function outsideRootError(spec) {
+    const err = new Error(
+        `theme: "${spec}" points outside the site folder — keep a local theme ` +
+            'inside the site, or install it as a package and set `theme:` in ' +
+            'config/app.yaml (or NERA_THEME) to its name',
+    )
+    err.code = 'ERR_NERA_OUTSIDE_ROOT'
+    return err
+}
+
 // The theme spec in effect: NERA_THEME over `app.theme`. An empty NERA_THEME is
 // treated as unset, so `NERA_THEME= nera build` falls back to app.yaml rather
 // than silently building themeless.
@@ -108,13 +139,26 @@ export function themeSpec(app, env = process.env) {
 // (§1c): a site changing one token inherits the rest, and still receives tokens
 // the theme adds later. Do not "fix" this for consistency — a missing site file
 // is fine (all defaults inherited), and everything stays synchronous.
-function loadThemeConfig(root, app, cwd) {
-    const themeDefaults = readYaml(path.join(root, 'config', 'theme.yaml'))
+//
+// With the `root` option a file outside its bound (`themeBound` for the
+// theme's defaults, `siteRoot` for the site's overrides) is treated as absent
+// and never opened — a symlinked config file must not be read.
+function loadThemeConfig(root, app, cwd, { siteRoot, themeBound } = {}) {
+    const readInside = (bound, file) =>
+        bound == null || isInsideReal(bound, file) ? readYaml(file) : {}
+
+    const themeDefaults = readInside(
+        themeBound,
+        path.join(root, 'config', 'theme.yaml'),
+    )
     // Mirror the site config lookup the rest of the pipeline uses: the config
     // folder from app.folders (set by loadAppData), resolved against cwd. A bare
     // `config` default covers callers that resolve a theme before folders merge.
     const configFolder = app?.folders?.config || 'config'
-    const siteOverrides = readYaml(path.resolve(cwd, configFolder, 'theme.yaml'))
+    const siteOverrides = readInside(
+        siteRoot,
+        path.resolve(cwd, configFolder, 'theme.yaml'),
+    )
 
     return deepMerge(themeDefaults, siteOverrides)
 }

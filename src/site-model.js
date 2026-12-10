@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import yaml from 'yaml'
+import { isInsideReal } from '@nera-static/plugin-utils/files'
 import { defaultSettings, computeFolders } from './core.js'
 import { resolveTheme } from './theme.js'
 
@@ -19,18 +20,29 @@ import { resolveTheme } from './theme.js'
 // surface as a validation finding rather than aborting. `appConfigErrorLine`
 // carries the parser's 1-based line for that error, or `null` when there is no
 // error or the parser gives no position.
+//
+// `root`, when given, is the folder nothing may be read or probed outside of
+// (a validator on an untrusted checkout passes it). An app.yaml whose real path
+// leaves it is not read: `appConfigOutsideRoot` is true and the config is
+// empty. A local theme outside it is not probed: `themeError` says so and
+// `themeErrorCode` is `'ERR_NERA_OUTSIDE_ROOT'`. `themeErrorCode` carries the
+// code of any theme error that has one, else null. Without `root` nothing is
+// checked, as before.
 export function resolveSiteModel({
     cwd = process.cwd(),
     settings = defaultSettings,
+    root,
 } = {}) {
     const configFolder =
         settings?.folders?.config || defaultSettings.folders.config
     const appConfigPath = path.resolve(cwd, configFolder, 'app.yaml')
+    const appConfigOutsideRoot =
+        root !== undefined && !isInsideReal(root, appConfigPath)
 
     let appConfig = {}
     let appConfigError = null
     let appConfigErrorLine = null
-    if (fs.existsSync(appConfigPath)) {
+    if (!appConfigOutsideRoot && fs.existsSync(appConfigPath)) {
         try {
             appConfig = yaml.parse(fs.readFileSync(appConfigPath, 'utf-8')) || {}
         } catch (err) {
@@ -47,10 +59,12 @@ export function resolveSiteModel({
     // can report "theme set but not found" as a finding.
     let theme = null
     let themeError = null
+    let themeErrorCode = null
     try {
-        theme = resolveTheme({ app: appConfig, cwd })
+        theme = resolveTheme({ app: appConfig, cwd, root })
     } catch (err) {
         themeError = err.message
+        themeErrorCode = err.code ?? null
     }
 
     const roots = theme ? [viewsRoot, theme.viewsRoot] : [viewsRoot]
@@ -60,10 +74,12 @@ export function resolveSiteModel({
         appConfig,
         appConfigError,
         appConfigErrorLine,
+        appConfigOutsideRoot,
         folders,
         viewsRoot,
         theme,
         themeError,
+        themeErrorCode,
         roots,
     }
 }

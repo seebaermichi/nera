@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import path from 'node:path'
 import fs from 'node:fs/promises'
 import fssync from 'node:fs'
@@ -239,6 +239,157 @@ describe('resolveTheme', () => {
                 }),
             ).toThrow(noViews('./themes/nope', path.join('themes', 'nope')))
         })
+    })
+})
+
+// The exact text resolveTheme throws for a local theme outside `root`: the spec
+// as written, never the path it resolves to, and the code validate keys on.
+const outsideRoot = (spec) =>
+    Object.assign(
+        new Error(
+            `theme: "${spec}" points outside the site folder — keep a local ` +
+                'theme inside the site, or install it as a package and set ' +
+                '`theme:` in config/app.yaml (or NERA_THEME) to its name',
+        ),
+        { code: 'ERR_NERA_OUTSIDE_ROOT' },
+    )
+
+describe('resolveTheme with the root option', () => {
+    // <tmp>/site is the checkout (cwd and root), <tmp>/outside holds what the
+    // site must not reach: a theme with views/ and a theme.yaml.
+    let site
+    let outside
+
+    beforeEach(async () => {
+        const tmpRoot = tempDir('nera-theme-root-')
+        site = path.join(tmpRoot, 'site')
+        outside = path.join(tmpRoot, 'outside')
+        await fs.mkdir(path.join(site, 'config'), { recursive: true })
+        await fs.mkdir(path.join(outside, 'views'), { recursive: true })
+        await fs.mkdir(path.join(outside, 'config'), { recursive: true })
+        await fs.writeFile(
+            path.join(outside, 'config', 'theme.yaml'),
+            'secret: outside\n',
+        )
+    })
+
+    afterEach(() => {
+        vi.restoreAllMocks()
+    })
+
+    // Every path the fs module was asked about, so a test can prove nothing
+    // under `outside` was probed or read.
+    const spyOnDisk = () => [
+        vi.spyOn(fssync, 'existsSync'),
+        vi.spyOn(fssync, 'readFileSync'),
+    ]
+    const touched = (spies, dir) =>
+        spies
+            .flatMap((spy) => spy.mock.calls.map(([p]) => String(p)))
+            .filter((p) => p.includes(dir))
+
+    it('throws ERR_NERA_OUTSIDE_ROOT for `theme: ../outside` before probing it', () => {
+        const spies = spyOnDisk()
+
+        let error
+        try {
+            resolveTheme({ app: { theme: '../outside' }, cwd: site, root: site })
+        } catch (err) {
+            error = err
+        }
+
+        expect(error).toEqual(outsideRoot('../outside'))
+        expect(error.code).toBe('ERR_NERA_OUTSIDE_ROOT')
+        expect(error.message).not.toContain(outside)
+        expect(touched(spies, outside)).toEqual([])
+    })
+
+    it('throws ERR_NERA_OUTSIDE_ROOT for a NERA_THEME outside the root', () => {
+        expect(() =>
+            resolveTheme({
+                app: {},
+                cwd: site,
+                env: { NERA_THEME: '../outside' },
+                root: site,
+            }),
+        ).toThrow(outsideRoot('../outside'))
+    })
+
+    it('throws when a local theme inside the site links its views/ outside', async () => {
+        await fs.mkdir(path.join(site, 'my-theme'))
+        await fs.symlink(
+            path.join(outside, 'views'),
+            path.join(site, 'my-theme', 'views'),
+        )
+
+        expect(() =>
+            resolveTheme({ app: { theme: './my-theme' }, cwd: site, root: site }),
+        ).toThrow(outsideRoot('./my-theme'))
+    })
+
+    it('resolves a local theme inside the root as before', async () => {
+        await fs.mkdir(path.join(site, 'my-theme', 'views'), { recursive: true })
+
+        const theme = resolveTheme({
+            app: { theme: './my-theme' },
+            cwd: site,
+            root: site,
+        })
+
+        expect(theme.viewsRoot).toBe(path.join(site, 'my-theme', 'views'))
+    })
+
+    it('does not read a site config/theme.yaml that links outside', async () => {
+        await fs.mkdir(path.join(site, 'my-theme', 'views'), { recursive: true })
+        await fs.symlink(
+            path.join(outside, 'config', 'theme.yaml'),
+            path.join(site, 'config', 'theme.yaml'),
+        )
+        const spies = spyOnDisk()
+
+        const theme = resolveTheme({
+            app: { theme: './my-theme' },
+            cwd: site,
+            root: site,
+        })
+
+        expect(theme.config).toEqual({})
+        expect(touched(spies, path.join(site, 'config'))).toEqual([])
+    })
+
+    it('trusts a package theme linked from outside the root, its own files included', async () => {
+        // An `npm link`ed theme: node_modules/@nera-static/theme-docs is a
+        // symlink to a folder outside the site.
+        await fs.writeFile(
+            path.join(outside, 'package.json'),
+            JSON.stringify({ name: '@nera-static/theme-docs', version: '1.0.0' }),
+        )
+        await fs.writeFile(
+            path.join(site, 'package.json'),
+            JSON.stringify({ name: 'site' }),
+        )
+        await fs.mkdir(path.join(site, 'node_modules', '@nera-static'), {
+            recursive: true,
+        })
+        await fs.symlink(
+            outside,
+            path.join(site, 'node_modules', '@nera-static', 'theme-docs'),
+        )
+
+        const theme = resolveTheme({ app: { theme: 'docs' }, cwd: site, root: site })
+
+        expect(theme.package).toBe('@nera-static/theme-docs')
+        expect(theme.viewsRoot).toBe(
+            path.join(await fs.realpath(outside), 'views'),
+        )
+        expect(theme.config).toEqual({ secret: 'outside' })
+    })
+
+    it('still resolves a theme outside the site when no root is given', async () => {
+        const theme = resolveTheme({ app: { theme: '../outside' }, cwd: site })
+
+        expect(theme.viewsRoot).toBe(path.join(outside, 'views'))
+        expect(theme.config).toEqual({ secret: 'outside' })
     })
 })
 

@@ -101,6 +101,8 @@ const model = resolveSiteModel({ cwd: '/path/to/site' })
 
 A malformed `config/app.yaml` comes back as `appConfigError` (the parser's message) and `appConfigErrorLine` (its 1-based line, core ≥ 4.18.0; `null` when the file is missing or parses, or the parser gives no position).
 
+Pass `root` (core ≥ 4.22.0) when the site is untrusted, as a validator on someone else's checkout does: nothing whose real path leaves `root` is read or probed. An `app.yaml` outside it (a symlinked config folder) is not read and comes back as `appConfigOutsideRoot: true` with an empty config; a local `theme:` or `NERA_THEME` outside it comes back as `themeError` with `themeErrorCode: 'ERR_NERA_OUTSIDE_ROOT'`. A theme installed as a package may live outside `root` (an `npm link`ed theme). Without `root` nothing is checked.
+
 ---
 
 ## 🔌 Plugin contract
