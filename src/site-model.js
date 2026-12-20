@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import yaml from 'yaml'
 import { isInsideReal } from '@nera-static/plugin-utils/files'
-import { defaultSettings, computeFolders } from './core.js'
+import { defaultSettings, computeFolders, folderErrors } from './core.js'
 import { resolveTheme } from './theme.js'
 
 // Resolve a site's view-resolution model for a given directory WITHOUT building
@@ -19,7 +19,10 @@ import { resolveTheme } from './theme.js'
 // `themeError` and a malformed app.yaml as `appConfigError`, for the caller to
 // surface as a validation finding rather than aborting. `appConfigErrorLine`
 // carries the parser's 1-based line for that error, or `null` when there is no
-// error or the parser gives no position.
+// error or the parser gives no position. A `folders.<key>` whose value is no
+// string (`views:` left empty, a number, a list) is listed in `folderErrors`
+// (`[{ key, message }]`, always an array) and the key's default is used, as
+// the build would before failing with the same message.
 //
 // `root`, when given, is the folder nothing may be read or probed outside of
 // (a validator on an untrusted checkout passes it). An app.yaml whose real path
@@ -52,6 +55,7 @@ export function resolveSiteModel({
     }
 
     const folders = computeFolders(appConfig, { settings, cwd })
+    const folderErrorList = folderErrors(appConfig, { configFolder })
     const viewsRoot = path.resolve(cwd, folders.views)
 
     // resolveTheme throws on a `theme:` that cannot be resolved (the build's
@@ -76,6 +80,7 @@ export function resolveSiteModel({
         appConfigErrorLine,
         appConfigOutsideRoot,
         folders,
+        folderErrors: folderErrorList,
         viewsRoot,
         theme,
         themeError,

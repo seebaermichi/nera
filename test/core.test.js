@@ -8,6 +8,7 @@ import {
     defaultSettings,
     normalizeBasePath,
     computeFolders,
+    folderErrors,
 } from '../src/core.js'
 
 // One fixture site for the whole file; tempDir removes it afterwards.
@@ -531,5 +532,116 @@ describe('computeFolders', () => {
 
         writeFiles(site, { 'theme/views/.keep': '' })
         expect(computeFolders({}, { cwd: site }).views).toBe('./theme/views')
+    })
+})
+
+describe('computeFolders with a folders.<key> that is no string', () => {
+    const NO_DISK = path.join(TMP_DIR, 'not-on-disk')
+
+    it.each([null, 3, ['a'], { a: 1 }, true])(
+        'treats views: %j as absent',
+        (value) => {
+            const folders = computeFolders(
+                { folders: { views: value } },
+                { cwd: NO_DISK, exists: () => false },
+            )
+
+            expect(folders).toEqual(defaultSettings.folders)
+        },
+    )
+
+    it('takes the theme layout for an invalid views as for a missing one', () => {
+        const folders = computeFolders(
+            { folders: { views: null, assets: 3 } },
+            { cwd: NO_DISK, exists: (name) => name === 'theme' },
+        )
+
+        expect(folders.views).toBe('./theme/views')
+        expect(folders.assets).toBe('./theme/assets')
+    })
+
+    it('keeps a valid key next to an invalid one', () => {
+        const folders = computeFolders(
+            { folders: { pages: './content', dist: 7 } },
+            { cwd: NO_DISK, exists: () => false },
+        )
+
+        expect(folders.pages).toBe('./content')
+        expect(folders.dist).toBe('./public')
+    })
+
+    it('leaves a key core does not own alone', () => {
+        const folders = computeFolders(
+            { folders: { data: 3 } },
+            { cwd: NO_DISK, exists: () => false },
+        )
+
+        expect(folders.data).toBe(3)
+    })
+
+    it('leaves a non-string value from settings alone', () => {
+        const settings = {
+            folders: { ...defaultSettings.folders, plugins: null },
+        }
+        const folders = computeFolders(
+            {},
+            { settings, cwd: NO_DISK, exists: () => false },
+        )
+
+        expect(folders.plugins).toBeNull()
+    })
+})
+
+describe('folderErrors', () => {
+    it('returns an empty list without a folders block', () => {
+        expect(folderErrors({})).toEqual([])
+        expect(folderErrors()).toEqual([])
+    })
+
+    it('returns an empty list for string values and keys core does not own', () => {
+        expect(
+            folderErrors({ folders: { views: './v', pages: '', data: 3 } }),
+        ).toEqual([])
+    })
+
+    it.each([
+        [null, 'empty'],
+        [3, 'a number'],
+        [['a'], 'a list'],
+        [{ a: 1 }, 'a mapping'],
+        [false, 'true or false'],
+    ])('names views: %j as %s', (value, kind) => {
+        expect(folderErrors({ folders: { views: value } })).toEqual([
+            {
+                key: 'views',
+                message:
+                    `\`folders.views\` in config/app.yaml is ${kind}, not a ` +
+                    'folder path — write a path such as `./theme/views`, or ' +
+                    'remove the key to use the default',
+            },
+        ])
+    })
+
+    it('suggests the default path of keys outside the theme', () => {
+        const [entry] = folderErrors({ folders: { dist: 1 } })
+
+        expect(entry.message).toContain('such as `./public`')
+    })
+
+    it('names every invalid key in core order', () => {
+        const keys = folderErrors({
+            folders: { plugins: [], views: null, assets: 2 },
+        }).map((entry) => entry.key)
+
+        expect(keys).toEqual(['assets', 'views', 'plugins'])
+    })
+
+    it('names the config folder it is given', () => {
+        const [entry] = folderErrors(
+            { folders: { pages: 1 } },
+            { configFolder: './site-config' },
+        )
+
+        expect(entry.message).toContain('in site-config/app.yaml')
     })
 })

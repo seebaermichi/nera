@@ -42,11 +42,82 @@ export const defaultSettings = {
     },
 }
 
+// The `folders.<key>` names core itself reads from app.yaml (`config` is not
+// one: app.yaml is found through it, so only `settings` can set it).
+const SITE_FOLDER_KEYS = Object.keys(defaultSettings.folders).filter(
+    (key) => key !== 'config',
+)
+
+// The example path a message suggests: the `theme/` layout for the
+// presentation folders (the root `views/`/`assets/` are deprecated), the
+// default for the rest.
+const SUGGESTED_FOLDERS = {
+    ...defaultSettings.folders,
+    views: './theme/views',
+    assets: './theme/assets',
+}
+
+const describeValue = (value) => {
+    if (value === null) return 'empty'
+    if (Array.isArray(value)) return 'a list'
+    if (typeof value === 'number') return 'a number'
+    if (typeof value === 'boolean') return 'true or false'
+    return 'a mapping'
+}
+
+const isInvalidFolder = (folders, key) =>
+    folders[key] !== undefined && typeof folders[key] !== 'string'
+
+// Every `folders.<key>` of core's own in app.yaml whose value is no string
+// (`views:` left empty, a number, a list, a mapping, true/false), as
+// `[{ key, message }]` in the order of `defaultSettings.folders`; `[]` when
+// there is none. computeFolders treats such a value as absent and the build
+// fails with the message (loadAppData); resolveSiteModel returns the list as
+// `folderErrors` for a validator to report. A key core does not read (a
+// plugin's `folders.data`) is the plugin's to check. `configFolder` is the
+// folder app.yaml lives in, for the message.
+export const folderErrors = (
+    appConfig = {},
+    { configFolder = defaultSettings.folders.config } = {},
+) => {
+    const folders = appConfig?.folders
+    if (!folders || typeof folders !== 'object') return []
+    const appYaml = path.posix.join(configFolder, 'app.yaml')
+
+    return SITE_FOLDER_KEYS.filter((key) => isInvalidFolder(folders, key)).map(
+        (key) => ({
+            key,
+            message:
+                `\`folders.${key}\` in ${appYaml} is ` +
+                `${describeValue(folders[key])}, not a folder path — write a ` +
+                `path such as \`${SUGGESTED_FOLDERS[key]}\`, or remove the ` +
+                'key to use the default',
+        }),
+    )
+}
+
+// app.yaml's `folders` block without the values folderErrors names, so each
+// of them behaves exactly like a missing key (the default and the `theme/`
+// probe apply) and no caller hands a non-string to a path function.
+const validSiteFolders = (appConfig) => {
+    const folders = appConfig?.folders
+    if (!folders || typeof folders !== 'object') return {}
+    return Object.fromEntries(
+        Object.entries(folders).filter(
+            ([key]) =>
+                !SITE_FOLDER_KEYS.includes(key) ||
+                !isInvalidFolder(folders, key),
+        ),
+    )
+}
+
 // Resolve a site's presentation folders — the `folders` block from app.yaml
 // merged over the defaults, then the `theme/` probe:
 // when `<cwd>/theme/` exists and views/assets are still the untouched defaults,
 // point them at `./theme/views`/`./theme/assets`. `config` can only come from
 // `settings` (app.yaml is found through it), so it is never overridden here.
+// A value of core's own keys in app.yaml that is no string counts as absent
+// (folderErrors names it); `settings` is taken as given.
 //
 // cwd-aware and side-effect-free by default, so a caller outside the site
 // directory — `@nera-static/validate`, the platform's Node service — gets the
@@ -67,9 +138,10 @@ export const computeFolders = (
     } = {},
 ) => {
     const baseFolders = settings?.folders || defaultSettings.folders
+    const siteFolders = validSiteFolders(appConfig)
     const folders = {
         ...baseFolders,
-        ...(appConfig.folders || {}),
+        ...siteFolders,
         config: baseFolders.config,
     }
 
@@ -80,7 +152,7 @@ export const computeFolders = (
     const themeOnly = Boolean(appConfig.theme) && !exists('views')
     const usesDefault = (key) =>
         folders[key] === defaultSettings.folders[key] &&
-        appConfig.folders?.[key] === undefined
+        siteFolders[key] === undefined
 
     if (themeFolderExists || themeOnly) {
         if (usesDefault('views')) folders.views = './theme/views'

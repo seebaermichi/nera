@@ -209,3 +209,52 @@ describe('resolveSiteModel with the root option', () => {
         expect(model.roots).toHaveLength(2)
     })
 })
+
+describe('resolveSiteModel with a folders.<key> that is no string', () => {
+    it.each([
+        ['empty', 'folders:\n  views:\n'],
+        ['a number', 'folders:\n  views: 3\n'],
+        ['a list', 'folders:\n  views: [a]\n'],
+    ])('reports folders.views %s as one folderErrors entry instead of throwing', (kind, yaml) => {
+        writeApp(`name: Probe\n${yaml}`)
+
+        const model = resolveSiteModel({ cwd })
+
+        expect(model.folderErrors).toHaveLength(1)
+        expect(model.folderErrors[0].key).toBe('views')
+        expect(model.folderErrors[0].message).toContain('`folders.views`')
+        expect(model.folderErrors[0].message).toContain('config/app.yaml')
+        expect(model.folderErrors[0].message).toContain(`is ${kind}`)
+        expect(model.folders.views).toBe('./views')
+        expect(model.viewsRoot).toBe(path.join(cwd, 'views'))
+    })
+
+    it('probes theme/ for an invalid views as for a missing one', async () => {
+        writeApp('name: Probe\nfolders:\n  views:\n  assets: 3\n')
+        await fs.mkdir(path.join(cwd, 'theme', 'views'), { recursive: true })
+
+        const model = resolveSiteModel({ cwd })
+
+        expect(model.folders.views).toBe('./theme/views')
+        expect(model.folders.assets).toBe('./theme/assets')
+        expect(model.folderErrors.map((entry) => entry.key)).toEqual([
+            'assets',
+            'views',
+        ])
+    })
+
+    it('returns an empty folderErrors for a valid site', () => {
+        writeApp('name: Probe\nfolders:\n  views: ./custom-views\n')
+
+        expect(resolveSiteModel({ cwd }).folderErrors).toEqual([])
+    })
+
+    it('leaves a key core does not own alone', () => {
+        writeApp('name: Probe\nfolders:\n  data: 3\n')
+
+        const model = resolveSiteModel({ cwd })
+
+        expect(model.folderErrors).toEqual([])
+        expect(model.folders.data).toBe(3)
+    })
+})

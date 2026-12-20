@@ -117,6 +117,7 @@ export {
     loadAppData,
     getPagesData,
     computeFolders,
+    folderErrors,
     defaultSettings,
     normalizeBasePath,
 } from './core.js'
