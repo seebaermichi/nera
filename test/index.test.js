@@ -50,6 +50,35 @@ describe('run()', () => {
         expect(html).toMatch(/<h1[^>]*>Hi<\/h1>/)
         expect(fssync.readFileSync(path.join(site, 'public/style.css'), 'utf-8')).toBe('body {}')
     })
+
+    it('fails with folderErrors\' message when a folders.<key> is no string, before touching public/', async () => {
+        const site = useSiteCwd({
+            'config/app.yaml': 'name: Broken\nfolders:\n  views:\n',
+            'pages/index.md': '---\ntitle: Broken\nlayout: layout.pug\n---\n\n# Hi\n',
+            'views/layout.pug': 'doctype html\nhtml\n  body !{content}\n',
+            'public/keep.html': 'from an earlier build',
+        })
+        const [expected] = core.folderErrors({ folders: { views: null } })
+
+        await expect(run()).rejects.toMatchObject({
+            code: 'ERR_NERA_FOLDER_INVALID',
+            message: expected.message,
+        })
+        expect(expected.message).toContain('`folders.views` in config/app.yaml is empty')
+        expect(fssync.readFileSync(path.join(site, 'public/keep.html'), 'utf-8')).toBe('from an earlier build')
+    })
+
+    it('names every invalid folders.<key> in one message', async () => {
+        useSiteCwd({
+            'config/app.yaml': 'name: Broken\nfolders:\n  pages: 3\n  views: [a]\n',
+        })
+
+        const error = await run().catch((err) => err)
+
+        expect(error.code).toBe('ERR_NERA_FOLDER_INVALID')
+        expect(error.message).toContain('`folders.pages` in config/app.yaml is a number')
+        expect(error.message).toContain('`folders.views` in config/app.yaml is a list')
+    })
 })
 
 describe('public API: the template-engine seam', () => {

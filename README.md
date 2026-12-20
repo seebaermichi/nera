@@ -83,7 +83,7 @@ await run()
 | Export | From | Purpose |
 |---|---|---|
 | `run` (also default) | `.` | Run the whole four-stage build against the cwd. |
-| `loadAppData`, `getPagesData`, `computeFolders`, `defaultSettings`, `normalizeBasePath` | `./core` | Pipeline stages 1–2 and the folder/base-path helpers. |
+| `loadAppData`, `getPagesData`, `computeFolders`, `folderErrors`, `defaultSettings`, `normalizeBasePath` | `./core` | Pipeline stages 1–2 and the folder/base-path helpers. |
 | `getPluginsData` | (`.` / `setup-plugins`) | Pipeline stage 3 — load and apply plugins. |
 | `makeLayeredResolver`, `resolveEntry`, `defaultResolvePath` | `./resolve` | The layered Pug view resolver (site over theme, per file). |
 | `compileLayout`, `templateExtension` | `./engine` | The template-engine seam: compile a layout against the view-root chain into `fn(data) → html`, and the templates' file extension (`.pug`). The only module in core that calls Pug. |
@@ -96,10 +96,12 @@ Subpath exports (`@nera-static/core/resolve`, `/engine`, `/site-model`, `/core`,
 import { resolveSiteModel } from '@nera-static/core/site-model'
 
 const model = resolveSiteModel({ cwd: '/path/to/site' })
-// → { folders, theme, roots, appConfigError, appConfigErrorLine, themeError, ... }  (never throws)
+// → { folders, folderErrors, theme, roots, appConfigError, appConfigErrorLine, themeError, ... }  (never throws)
 ```
 
 A malformed `config/app.yaml` comes back as `appConfigError` (the parser's message) and `appConfigErrorLine` (its 1-based line, core ≥ 4.18.0; `null` when the file is missing or parses, or the parser gives no position).
+
+A `folders.<key>` of core's own (`assets`, `pages`, `dist`, `views`, `plugins`) in `config/app.yaml` whose value is no string — `views:` left empty, a number, a list — comes back in `folderErrors` (core ≥ 4.23.0) as `[{ key, message }]` (always an array), and the key's default is used. `folderErrors(appConfig, { configFolder })` from `./core` gives the same list for a parsed app.yaml, and `computeFolders` treats such a value as absent. The build fails on it with the first message (all of them, joined, when there are several) and `code: 'ERR_NERA_FOLDER_INVALID'`, before any page is read.
 
 Pass `root` (core ≥ 4.22.0) when the site is untrusted, as a validator on someone else's checkout does: nothing whose real path leaves `root` is read or probed. An `app.yaml` outside it (a symlinked config folder) is not read and comes back as `appConfigOutsideRoot: true` with an empty config; a local `theme:` or `NERA_THEME` outside it comes back as `themeError` with `themeErrorCode: 'ERR_NERA_OUTSIDE_ROOT'`. A theme installed as a package may live outside `root` (an `npm link`ed theme). Without `root` nothing is checked.
 

@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.23.0] - 2026-12-20
+
+### Added
+
+-   `folderErrors(appConfig, { configFolder })` (from `.` and `./core`) lists each `folders.<key>` of core's own (`assets`, `pages`, `dist`, `views`, `plugins`) in `config/app.yaml` whose value is no string, as `[{ key, message }]`, with a message that names the key, says what the value is and suggests a path.
+-   `resolveSiteModel` returns that list as `folderErrors` (always an array), so a validator can report it.
+
+### Fixed
+
+-   A `folders.<key>` that is no string (`views:` left empty, a number, a list) no longer makes `resolveSiteModel` throw Node's raw `TypeError`: `computeFolders` treats such a value as absent, so the default applies. The build fails on it with `folderErrors`' message and `code: 'ERR_NERA_FOLDER_INVALID'` before any page is read, instead of crashing in a path function.
+
 ## [4.22.0] - 2026-12-10
 
 ### Added

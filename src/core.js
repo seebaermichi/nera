@@ -189,6 +189,21 @@ export const loadAppData = (settings = defaultSettings) => {
         console.warn('⚠️ Using empty configuration as fallback')
     }
 
+    // A `folders.<key>` that is no string fails the build with folderErrors'
+    // message, before any folder is read — the same text a validator reports
+    // through resolveSiteModel, instead of Node's raw TypeError from a path
+    // function further down.
+    const invalidFolders = folderErrors(appConfig, {
+        configFolder: settings.folders.config,
+    })
+    if (invalidFolders.length > 0) {
+        const err = new Error(
+            invalidFolders.map((entry) => entry.message).join('; '),
+        )
+        err.code = 'ERR_NERA_FOLDER_INVALID'
+        throw err
+    }
+
     // Resolve the folders once, here, so every later stage reads the same
     // answer — the `folders` merge plus the `theme/` probe, both now owned by
     // computeFolders so a read-only caller (the validator, the platform) gets
