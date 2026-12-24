@@ -17,6 +17,12 @@
         "generator": ">=4.15.0"
     },
     "devDependencies": {
-        "@nera-static/nera": "^1.30.0"
+        "@nera-static/nera": "^1.30.0",
+        "@nera-static/stan": "^1.5.0"
+    },
+    "nera-stan": {
+        "variants": {
+            ".github/dependabot.yml": "plugin-floors"
+        }
     }
 }

@@ -253,6 +253,14 @@ describe('new-repo.js theme', () => {
         expect(text).toBe(formatPackage(pkg))
     })
 
+    it('leaves plugin minors and majors to the peer floors, through the nera-stan variant', () => {
+        run('theme', 'nera-theme-demo', '--dir', parent)
+        expect(JSON.parse(theme('package.json'))).toMatchObject({
+            'nera-stan': { variants: { '.github/dependabot.yml': 'plugin-floors' } },
+        })
+        expect(theme('.github/dependabot.yml')).toContain('dependency-name: \'@nera-static/plugin-*\'')
+    })
+
     it('fills the footer seam of its fixture with the legal links and tests a strict clean build', () => {
         run('theme', 'nera-theme-demo', '--dir', parent)
         const footer = theme('test/site/theme/views/partials/footer-extra.pug')

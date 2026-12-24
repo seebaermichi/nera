@@ -1,0 +1,26 @@
+version: 2
+updates:
+    - package-ecosystem: npm
+      directory: /
+      schedule:
+          interval: weekly
+      groups:
+          npm-dependencies:
+              patterns:
+                  - '*'
+      ignore:
+          # A theme is tested at the plugin minors of its peer floors, with copies of
+          # their templates in its fixture. A new minor or major is moved by hand:
+          # floors, class list and copies together. Patches still come from here.
+          - dependency-name: '@nera-static/plugin-*'
+            update-types: ['version-update:semver-minor', 'version-update:semver-major']
+      open-pull-requests-limit: 5
+    - package-ecosystem: github-actions
+      directory: /
+      schedule:
+          interval: weekly
+      groups:
+          github-actions:
+              patterns:
+                  - '*'
+      open-pull-requests-limit: 5

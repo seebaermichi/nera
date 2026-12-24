@@ -69,6 +69,20 @@ describe('templates', () => {
         ])
     })
 
+    it('leaves out a file the kind names a nera-stan variant for', () => {
+        const pkg = { 'nera-stan': { variants: { '.github/FUNDING.yml': 'own' } } }
+        writeFiles(templates, {
+            'theme/.github/FUNDING.yml': 'ko_fi: other\n',
+            'theme/package.json': JSON.stringify(pkg),
+        })
+        expect(findings(run())).toEqual([])
+
+        writeFiles(templates, { 'theme/package.json': '{}' })
+        expect(findings(run())).toEqual([
+            ['templates/theme', '.github/FUNDING.yml', 'differs from the 4 of 4 repos that agree'],
+        ])
+    })
+
     it('compares a file per kind with the repos of that kind, a tool with the libraries', () => {
         writeFiles(templates, { 'common/eslint.config.js': 'export default [1]\n' })
         fleetRepo('nera-mcp', { eslint: 'export default [1]\n' })
