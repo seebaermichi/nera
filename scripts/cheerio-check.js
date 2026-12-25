@@ -3,7 +3,7 @@
 // their lockfile and with the next one, and reports as Markdown on stdout what differs:
 // tests that only fail with the next one, and the sites the suites build. "The next one"
 // is the default branch of cheerio (`main`) and cheerio-select (`master`), built here, or
-// a published version.
+// a published cheerio with the cheerio-select a fresh install of it gets.
 //
 // Usage: node scripts/cheerio-check.js [--release <version>] [<repo> ...]
 //   --release  check this published cheerio instead of building the source
@@ -142,8 +142,29 @@ async function buildUpstream(name, dir) {
     return { name, label: `cheeriojs/${name} ${branch}@${commit}`, tarball, dir: unpacked }
 }
 
-/** The packages to switch to: one published cheerio, or both packages built from source. */
-async function nextPackages(release, dir) {
+/**
+ * Download and unpack one published package.
+ * @param {string} name
+ * @param {string} range an exact version, or a range npm resolves as in a fresh install
+ * @param {string} dir
+ * @returns {Promise<{ name: string, label: string, tarball: string, dir: string, dependencies: Record<string, string> }>}
+ */
+async function downloadPublished(name, range, dir) {
+    const tarball = await pack([`${name}@${range}`], { cwd: dir, dir: path.join(dir, `${name}-pack`) })
+    const unpacked = await unpack(tarball, path.join(dir, `${name}-package`))
+    const { version, dependencies = {} } = JSON.parse(fs.readFileSync(path.join(unpacked, 'package.json'), 'utf-8'))
+    return { name, label: `${name}@${version} from npm`, tarball, dir: unpacked, dependencies }
+}
+
+/**
+ * The packages to switch to: both built from source, or a published cheerio and the
+ * cheerio-select its range resolves to. The copies keep their lockfile, so without the
+ * second one they would test the release with an older cheerio-select than users get.
+ * @param {string|null} release
+ * @param {string} dir
+ * @returns {Promise<{ name: string, label: string, tarball: string, dir: string }[]>}
+ */
+export async function nextPackages(release, dir) {
     if (!release) {
         // Both settle before one's failure is reported: the cleanup must not delete the
         // folder a build is still working in.
@@ -152,9 +173,9 @@ async function nextPackages(release, dir) {
         if (failed.length) throw new Error(`cheerio-check: ${failed.map(({ reason }) => reason.message).join('\n')}`)
         return builds.map(({ value }) => value)
     }
-    const tarball = await pack([`cheerio@${release}`], { cwd: dir, dir: path.join(dir, 'cheerio-pack') })
-    const unpacked = await unpack(tarball, path.join(dir, 'cheerio-package'))
-    return [{ name: 'cheerio', label: `cheerio@${release} from npm`, tarball, dir: unpacked }]
+    const cheerio = await downloadPublished('cheerio', release, dir)
+    const range = cheerio.dependencies['cheerio-select']
+    return range ? [cheerio, await downloadPublished('cheerio-select', range, dir)] : [cheerio]
 }
 
 /** Every installed package of a copy, `node_modules/…` path → version. */

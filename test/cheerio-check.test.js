@@ -1,13 +1,14 @@
-import { describe, it, expect } from 'vitest'
+import { afterEach, describe, it, expect, onTestFinished, vi } from 'vitest'
 import fs from 'node:fs'
+import http from 'node:http'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { listFiles, tempDir, writeFiles } from '@nera-static/test-utils'
 import { captureSites, ERRORS_FILE } from '../scripts/cheerio-check/capture.js'
 import {
-    assertInstalled, assertNode, codeOf, compareCaptures, compareTests, gapsOf, parseArgs, readTests, renderReport,
-    REPOS, versionChanges,
+    assertInstalled, assertNode, codeOf, compareCaptures, compareTests, gapsOf, nextPackages, parseArgs, readTests,
+    renderReport, REPOS, versionChanges,
 } from '../scripts/cheerio-check.js'
 
 const SCRIPT = path.resolve(import.meta.dirname, '../scripts/cheerio-check.js')
@@ -203,6 +204,71 @@ describe('comparing the test runs', () => {
     it('counts a run that fails without a failing test', () => {
         const { regressions } = compareTests(side({ a: 'passed' }), side({ a: 'passed' }, 1))
         expect(regressions).toEqual([expect.stringMatching(/exit code 1 although no test fails/)])
+    })
+})
+
+describe('the packages of a release', () => {
+    afterEach(() => vi.unstubAllEnvs())
+
+    /**
+     * Point npm to a registry on localhost that holds only these packages.
+     * @param {Record<string, object[]>} published name → its manifests, the last one tagged `latest`
+     */
+    const serveRegistry = async (published) => {
+        const tarballs = tempDir('nera-registry-')
+        const packuments = {}
+        const server = http.createServer((request, response) => {
+            const name = request.url.slice(1)
+            if (packuments[name]) return response.end(JSON.stringify(packuments[name]))
+            const file = path.join(tarballs, name)
+            if (fs.existsSync(file)) return response.end(fs.readFileSync(file))
+            response.writeHead(404).end('{}')
+        })
+        await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+        onTestFinished(() => new Promise((resolve) => {
+            server.close(resolve)
+            server.closeAllConnections()
+        }))
+        const registry = `http://127.0.0.1:${server.address().port}`
+        for (const [name, manifests] of Object.entries(published)) {
+            const versions = {}
+            for (const manifest of manifests) {
+                const { version } = manifest
+                const file = `${name}-${version}.tgz`
+                const dir = writeFiles(tempDir('nera-package-'), {
+                    'package/package.json': JSON.stringify({ name, ...manifest }),
+                })
+                execFileSync('tar', ['-czf', path.join(tarballs, file), '-C', dir, 'package'])
+                versions[version] = { name, ...manifest, dist: { tarball: `${registry}/${file}` } }
+            }
+            packuments[name] = { name, 'dist-tags': { latest: manifests.at(-1).version }, versions }
+        }
+        vi.stubEnv('npm_config_registry', registry)
+        vi.stubEnv('npm_config_cache', tempDir('nera-npm-cache-'))
+    }
+    const cheerio = { version: '1.3.0', dependencies: { 'cheerio-select': '^2.1.0' } }
+    const select = (...versions) => versions.map((version) => ({ version }))
+    const labels = (packages) => packages.map(({ label }) => label)
+
+    it('takes the newest cheerio-select in cheerio\'s range, not one outside it', async () => {
+        await serveRegistry({ cheerio: [cheerio], 'cheerio-select': select('2.1.0', '2.2.0', '3.0.0') })
+        const packages = await nextPackages('1.3.0', tempDir('nera-next-'))
+        expect(labels(packages)).toEqual(['cheerio@1.3.0 from npm', 'cheerio-select@2.2.0 from npm'])
+        expect(packages.map(({ name }) => name)).toEqual(['cheerio', 'cheerio-select'])
+        for (const { dir, tarball } of packages) {
+            expect(listFiles(dir)).toEqual(['package.json'])
+            expect(fs.existsSync(tarball)).toBe(true)
+        }
+    })
+
+    it('takes cheerio alone when the release has no cheerio-select dependency', async () => {
+        await serveRegistry({ cheerio: [{ version: '1.3.0' }], 'cheerio-select': select('2.2.0') })
+        expect(labels(await nextPackages('1.3.0', tempDir('nera-next-')))).toEqual(['cheerio@1.3.0 from npm'])
+    })
+
+    it('fails when no published cheerio-select is in the range', async () => {
+        await serveRegistry({ cheerio: [cheerio], 'cheerio-select': select('2.0.0', '3.0.0') })
+        await expect(nextPackages('1.3.0', tempDir('nera-next-'))).rejects.toThrow(/npm pack cheerio-select@\^2\.1\.0[\s\S]*ETARGET/)
     })
 })
 
