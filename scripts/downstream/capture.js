@@ -1,12 +1,12 @@
-// The preload of scripts/cheerio-check.js (`node --import`): keeps the sites a test suite
-// builds. test-utils' tempDir() deletes every temp site with fs.rmSync once its test file
+// The preload of scripts/downstream/check.js (`node --import`): keeps the sites a test
+// suite builds. test-utils' tempDir() deletes every temp site with fs.rmSync once its test file
 // is done, so rmSync is wrapped: right before a folder goes, the `public/` of every Nera
-// site in it is copied to $NERA_CHEERIO_CAPTURE/<inputs>/<output>/, two hashes. <inputs>
+// site in it is copied to $NERA_DOWNSTREAM_CAPTURE/<inputs>/<output>/, two hashes. <inputs>
 // names the site by the files it is built from, so the same site has the same name in
 // both runs; <output> keeps two different builds of equal inputs apart.
 //
-// Without NERA_CHEERIO_CAPTURE the module changes nothing, so it can be imported for its
-// helpers. A capture that fails is written to $NERA_CHEERIO_CAPTURE/errors.log and never
+// Without NERA_DOWNSTREAM_CAPTURE the module changes nothing, so it can be imported for its
+// helpers. A capture that fails is written to $NERA_DOWNSTREAM_CAPTURE/errors.log and never
 // breaks the test that triggered it.
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -104,7 +104,7 @@ export function captureSites(dir, target) {
     }
 }
 
-const target = process.env.NERA_CHEERIO_CAPTURE
+const target = process.env.NERA_DOWNSTREAM_CAPTURE
 if (target) {
     fs.rmSync = (dir, options) => {
         try {
