@@ -6,7 +6,8 @@ import { pathToFileURL } from 'node:url'
 import { listFiles, tempDir, writeFiles } from '@nera-static/test-utils'
 import { captureSites, ERRORS_FILE } from '../scripts/downstream/capture.js'
 import {
-    assertInstalled, codeOf, compareCaptures, compareTests, gapsOf, readTests, renderReport, versionChanges,
+    assertInstalled, buildSite, codeOf, compareBuilds, compareCaptures, compareTests, gapsOf, readTests, renderReport,
+    versionChanges,
 } from '../scripts/downstream/check.js'
 
 const CAPTURE = path.resolve(import.meta.dirname, '../scripts/downstream/capture.js')
@@ -33,6 +34,7 @@ const result = (overrides = {}) => ({
     npmTests: side({ a: 'passed' }),
     nextTests: side({ a: 'passed' }),
     sites: { npm: 1, next: 1, differences: [] },
+    builds: [],
     regressions: [],
     failingOnBoth: [],
     versions: [],
@@ -45,12 +47,15 @@ const result = (overrides = {}) => ({
 const report = (...results) => renderReport({ library: LIBRARY, node: 'v22.22.0', labels: ['demo-lib main@1'], results, kept: null })
 
 describe('the capture', () => {
-    /** Delete `dir` the way test-utils' tempDir() does, in a process with the preload. */
+    /**
+     * Delete `dir` the way test-utils' tempDir() does, in a process with the preload. Only this
+     * one: under js-beautify-check the suite itself runs with a preload in NODE_OPTIONS.
+     */
     const removeWithPreload = (dir, target, code = 'fs.rmSync(dir, { recursive: true, force: true })') =>
         spawnSync(process.execPath, [
             `--import=${pathToFileURL(CAPTURE).href}`, '--input-type=module', '-e',
             `import fs, { rmSync } from 'node:fs'; const dir = process.argv[1]; ${code}`, dir,
-        ], { encoding: 'utf-8', env: { ...process.env, NERA_DOWNSTREAM_CAPTURE: target } })
+        ], { encoding: 'utf-8', env: { ...process.env, NODE_OPTIONS: '', NERA_DOWNSTREAM_CAPTURE: target } })
 
     it('copies public/ before a site is deleted, and deletes it', () => {
         const target = tempDir('nera-capture-')
@@ -132,6 +137,69 @@ describe('comparing the captured sites', () => {
         const { differences, ...counts } = compareCaptures(npm, next)
         expect(counts).toEqual({ npm: 2, next: 1 })
         expect(differences).toEqual([{ site: expect.any(String), npm: expect.any(String), next: undefined, files: ['index.html'] }])
+    })
+})
+
+describe('the sites of a repo', () => {
+    const FOLDER = 'test/site'
+
+    /** Build a site whose build script writes `files` into its `public/`, or runs `code`. */
+    const build = (files, code = '') => {
+        const script = `const fs = require('node:fs')
+            for (const [name, content] of Object.entries(${JSON.stringify(files)})) {
+                fs.mkdirSync('public', { recursive: true })
+                fs.writeFileSync('public/' + name, content)
+            }
+            ${code}`
+        const copy = writeFiles(tempDir('nera-copy-'), {
+            [`${FOLDER}/build.cjs`]: script,
+            [`${FOLDER}/public/stale.html`]: 'not from this build',
+        })
+        const site = { folder: FOLDER, command: ['node', 'build.cjs'] }
+        return buildSite(site, { copy, dir: tempDir('nera-builds-'), version: 'the next demo-lib' })
+    }
+    const compare = async (npm, next) => compareBuilds(FOLDER, await build(npm), await build(next))
+    const verdict = (...builds) => {
+        const checked = result({ npmTests: undefined, nextTests: undefined, sites: undefined, builds })
+        return { code: codeOf(checked), markdown: report(checked) }
+    }
+
+    it('are identical when every file is, and only what the build wrote counts', async () => {
+        const files = { 'index.html': '<p>1</p>', 'about.html': '<p>2</p>', 'main.css': '' }
+        const compared = await compare(files, files)
+        expect(compared).toEqual({ folder: FOLDER, npm: 2, next: 2, files: [] })
+        const { code, markdown } = verdict(compared)
+        expect(code).toBe(0)
+        expect(markdown).toMatch(/images: no difference/)
+        expect(markdown).toContain('- Site `test/site`: HTML pages 2 with npm\'s demo-lib 1.2.0, 2 with the next; identical\n')
+        expect(markdown).not.toMatch(/Tests with|Sites captured/)
+    })
+
+    it('differ when a file changed or only one side wrote it', async () => {
+        const compared = await compare(
+            { 'index.html': '<p>1</p>', 'same.html': '=', 'old.html': '' },
+            { 'index.html': '<p>2</p>', 'same.html': '=', 'new.css': '' },
+        )
+        const files = ['index.html', 'new.css (only with the next)', 'old.html (only with npm\'s)']
+        expect(compared).toEqual({ folder: FOLDER, npm: 3, next: 2, files })
+        const { code, markdown } = verdict(compared)
+        expect(code).toBe(1)
+        expect(markdown).toContain('; files that differ: 3\n')
+        expect(markdown).toContain(`### Sites that differ\n\n- \`test/site\`: ${files.join(', ')}\n`)
+    })
+
+    it('are not checked when the build fails or writes no HTML, also next to an old output', async () => {
+        const failed = build({ 'index.html': '' }, 'console.error(\'no layout\'); process.exit(1)')
+        await expect(failed).rejects.toThrow(/site test\/site does not build with the next demo-lib: `node build/)
+        await expect(failed).rejects.toThrow(/\(exit 1\)[\s\S]*no layout/)
+        await expect(build({ 'main.css': '' })).rejects.toThrow(/`node build\.cjs` wrote no HTML/)
+        await expect(build({})).rejects.toThrow(/wrote no HTML/)
+    })
+
+    it('count next to the suite of the same repo', () => {
+        const differing = { folder: '.', npm: 1, next: 1, files: ['index.html'] }
+        expect(codeOf(result({ builds: [differing] }))).toBe(1)
+        expect(codeOf(result({ builds: [{ ...differing, files: [] }], regressions: ['a: failed'] }))).toBe(1)
     })
 })
 

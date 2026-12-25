@@ -1,8 +1,9 @@
 // The engine of the downstream checks, scripts/<library>-check.js: runs the test suites of
 // the repos that depend on a library twice, with the version of their lockfile ("npm's")
 // and with the next one, and reports as Markdown on stdout what differs: tests that only
-// fail with the next one, and the sites the suites build. A check describes its library
-// as a `Check` (below) and hands it to main(); nothing here is about a single library.
+// fail with the next one, and the sites the suites build. A repo's own site can be built
+// too, or instead. A check describes its library as a `Check` (below) and hands it to
+// main(); nothing here is about a single library.
 //
 // Read-only: each repo's HEAD is unpacked into a temp folder, installed there with
 // `npm ci`, tested, switched to the next version and tested again. The real repos are
@@ -13,8 +14,8 @@
 // Exit 0 without a difference; 1 when a test that passes with the lockfile's version does
 // not pass with the next one, or a built site differs; 2 on a usage or setup error, also
 // when only one repo could not be checked completely (a failed install, no captured site,
-// the wrong files in the tree): a check that did not happen is not "no difference".
-// A test that fails on both sides is listed, but is no difference.
+// a site that does not build, the wrong files in the tree): a check that did not happen is
+// not "no difference". A test that fails on both sides is listed, but is no difference.
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -46,9 +47,26 @@ const MAX_DIFF_LINES = 120
  * @property {string} library the npm name of the library; the script is `<library>-check`
  * @property {string} node the Node versions the next version supports, a semver range
  * @property {string[]} repos the repos that can be checked, all of them by default
+ * @property {Record<string, Target>} [targets] what to check in a repo; without an entry its test suite
  * @property {(release: string|null, dir: string) => Promise<NextPackage[]>} nextPackages
  *   gets the packages to switch to, the published `release` or upstream's source, into `dir`
  */
+
+/**
+ * What is checked in a repo.
+ * @typedef {object} Target
+ * @property {boolean} suite whether its test suite runs
+ * @property {Site[]} sites the sites of the repo that are built
+ */
+
+/**
+ * A site in a repo: its folder, `.` for the repo itself, and the command that builds its
+ * `public/`, run in that folder.
+ * @typedef {{ folder: string, command: string[] }} Site
+ */
+
+/** @type {Target} */
+const SUITE_ONLY = { suite: true, sites: [] }
 
 /**
  * A package to switch to: its tarball and the folder that is unpacked in.
@@ -312,6 +330,46 @@ export function compareCaptures(npmDir, nextDir) {
     return { npm: count(npm), next: count(next), differences }
 }
 
+const countPages = (dir) => filesIn(dir).filter((file) => file.endsWith('.html')).length
+
+/**
+ * Build one site of a copy and move its `public/` to `dir`, so that no build finds the
+ * output of the one before. Throws when the build fails or writes no HTML.
+ * @param {Site} site
+ * @param {{ copy: string, dir: string, version: string }} options `version`: the library it is built with, for the error
+ * @returns {Promise<string>} the moved `public/`
+ */
+export async function buildSite({ folder, command }, { copy, dir, version }) {
+    const site = path.join(copy, folder)
+    const output = path.join(site, 'public')
+    const [program, ...args] = command
+    fs.rmSync(output, { recursive: true, force: true })
+    try {
+        await exec(program, args, { cwd: site })
+    } catch (error) {
+        throw new Error(`the site ${folder} does not build with ${version}: ${error.message}`, { cause: error })
+    }
+    if (!fs.existsSync(output) || !countPages(output)) {
+        throw new Error(`the site ${folder} does not build with ${version}: \`${command.join(' ')}\` wrote no HTML`)
+    }
+    const target = path.join(dir, folder, 'public')
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.renameSync(output, target)
+    return target
+}
+
+/**
+ * Compare the two builds of a site, every file byte by byte.
+ * @param {string} folder the site's folder in its repo
+ * @param {string} npmDir its `public/` built with npm's version
+ * @param {string} nextDir its `public/` built with the next one
+ * @returns {{ folder: string, npm: number, next: number, files: string[] }} the HTML pages
+ *   of each side and the files that differ
+ */
+export function compareBuilds(folder, npmDir, nextDir) {
+    return { folder, npm: countPages(npmDir), next: countPages(nextDir), files: changedFiles(npmDir, nextDir) }
+}
+
 /** What must not change in a real repo: its commit, `git status` and installed packages. */
 async function repoState(dir) {
     const git = async (...args) => (await exec('git', ['-C', dir, ...args], { cwd: dir })).stdout.trim()
@@ -357,8 +415,22 @@ export function gapsOf({ library, npmTests, sites, captureErrors }) {
     return gaps
 }
 
+/** Compare the suite's two runs and the sites they built, below `captures`. */
+function compareSuites({ library, captures, npmTests, nextTests }) {
+    const sites = compareCaptures(path.join(captures, 'npm'), path.join(captures, 'next'))
+    const captureErrors = ['npm', 'next']
+        .map((side) => path.join(captures, side, ERRORS_FILE))
+        .filter((file) => fs.existsSync(file))
+        .flatMap((file) => fs.readFileSync(file, 'utf-8').trim().split('\n'))
+    return {
+        npmTests, nextTests, sites,
+        ...compareTests(npmTests, nextTests),
+        gaps: gapsOf({ library, npmTests, sites, captureErrors }),
+    }
+}
+
 /** Compare one repo on both sides, in a copy below `dir`. */
-async function compareRepo(repo, { library, dir, packages }) {
+async function compareRepo(repo, { library, target: { suite, sites }, dir, packages }) {
     const copy = path.join(dir, 'copies', repo)
     const captures = path.join(dir, 'captures', repo)
     fs.mkdirSync(copy, { recursive: true })
@@ -368,37 +440,51 @@ async function compareRepo(repo, { library, dir, packages }) {
     await exec('tar', ['-xf', archive, '-C', copy], { cwd: dir })
     await exec('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline'], { cwd: copy })
 
-    const before = installedVersions(copy)
-    const npmTests = await runSuite(copy, path.join(captures, 'npm'))
+    /** Run the suite and build the sites with the version installed now. */
+    const runSide = async (side, version) => {
+        const tests = suite ? await runSuite(copy, path.join(captures, side)) : null
+        const outputs = []
+        for (const site of sites) {
+            outputs.push(await buildSite(site, { copy, dir: path.join(captures, `${side}-sites`), version }))
+        }
+        return { tests, outputs }
+    }
 
-    const next = await packages
+    const before = installedVersions(copy)
+    const npm = await runSide('npm', `npm's ${library}`)
+
+    const nextPackages = await packages
     const manifests = hashFiles(copy, MANIFESTS)
     // --no-save keeps the lockfile, so only what the next version needs changes.
-    await exec('npm', ['install', '--no-save', '--ignore-scripts', '--no-audit', '--no-fund', ...next.map(({ tarball }) => tarball)], { cwd: copy })
+    await exec('npm', ['install', '--no-save', '--ignore-scripts', '--no-audit', '--no-fund', ...nextPackages.map(({ tarball }) => tarball)], { cwd: copy })
     if (hashFiles(copy, MANIFESTS) !== manifests) throw new Error(`the switch changed ${MANIFESTS.join(' or ')}`)
-    assertInstalled(copy, next)
-    const nextTests = await runSuite(copy, path.join(captures, 'next'))
+    assertInstalled(copy, nextPackages)
+    const next = await runSide('next', `the next ${library}`)
 
-    const sites = compareCaptures(path.join(captures, 'npm'), path.join(captures, 'next'))
-    const captureErrors = ['npm', 'next']
-        .map((side) => path.join(captures, side, ERRORS_FILE))
-        .filter((file) => fs.existsSync(file))
-        .flatMap((file) => fs.readFileSync(file, 'utf-8').trim().split('\n'))
+    const suites = suite
+        ? compareSuites({ library, captures, npmTests: npm.tests, nextTests: next.tests })
+        : { regressions: [], failingOnBoth: [], gaps: [] }
+    const builds = sites.map(({ folder }, i) => compareBuilds(folder, npm.outputs[i], next.outputs[i]))
     return {
         npmVersion: before[`node_modules/${library}`],
-        npmTests, nextTests, sites,
-        ...compareTests(npmTests, nextTests),
+        ...suites,
+        builds,
         versions: versionChanges(before, installedVersions(copy)),
-        gaps: gapsOf({ library, npmTests, sites, captureErrors }),
-        diff: sites.differences.length ? await outputDiff(captures, sites.differences) : '',
+        diff: await outputDiff(captures, suites.sites?.differences ?? [], builds),
     }
 }
 
 /** The text diff of the sites both sides built differently. */
-async function outputDiff(captures, differences) {
+async function outputDiff(captures, differences, builds) {
+    const pairs = [
+        ...differences.filter(({ npm, next }) => npm && next)
+            .map(({ site, npm, next }) => [`npm/${site}/${npm}`, `next/${site}/${next}`]),
+        ...builds.filter(({ files }) => files.length)
+            .map(({ folder }) => ['npm', 'next'].map((side) => path.join(`${side}-sites`, folder, 'public'))),
+    ]
     const diffs = []
-    for (const { site, npm, next } of differences.filter((difference) => difference.npm && difference.next)) {
-        const args = ['diff', '--no-index', '--no-color', '--no-ext-diff', '-U1', `npm/${site}/${npm}`, `next/${site}/${next}`]
+    for (const pair of pairs) {
+        const args = ['diff', '--no-index', '--no-color', '--no-ext-diff', '-U1', ...pair]
         diffs.push((await exec('git', args, { cwd: captures, okCodes: [0, 1] })).stdout.trimEnd())
     }
     return diffs.join('\n')
@@ -420,14 +506,20 @@ async function checkRepo(repo, context) {
     return { repo, ...state, ...result, changed }
 }
 
+/** Whether a repo's result holds a site that was built differently, by its suite or itself. */
+function sitesDiffer({ sites, builds }) {
+    return Boolean(sites?.differences.length || builds?.some(({ files }) => files.length))
+}
+
 /**
  * The exit code a repo's result stands for (see the header).
  * @param {object} result
  * @returns {0|1|2}
  */
-export function codeOf({ error, gaps, changed, regressions, sites }) {
+export function codeOf(result) {
+    const { error, gaps, changed, regressions } = result
     if (error || gaps.length || changed.length) return 2
-    return regressions.length || sites.differences.length ? 1 : 0
+    return regressions.length || sitesDiffer(result) ? 1 : 0
 }
 
 const VERDICTS = ['no difference', '**differs**', '**not checked completely**']
@@ -461,25 +553,33 @@ function renderRepo(library, result) {
         lines.push(`- Commit: ${result.commit}${local}`, `- The real repo: ${real}`)
     }
     if (result.error) return [...lines, '- Error:', '', ...fenced(result.error, 'text'), '']
-    const { sites, regressions, failingOnBoth, gaps, versions, diff } = result
-    lines.push(
-        `- Tests with npm's ${library} ${result.npmVersion}: ${summary(result.npmTests)}`,
-        `- Tests with the next ${library}: ${summary(result.nextTests)}`,
-        `- Sites captured: ${sites.npm} with npm's, ${sites.next} with the next`,
-        `- Built output: ${sites.differences.length ? `${sites.differences.length} sites differ` : sites.npm ? 'identical' : 'nothing to compare'}`,
-        `- Package versions that differ: ${versions.join(', ') || 'none'}`,
-        '',
-    )
+    const { sites, builds, regressions, failingOnBoth, gaps, versions, diff } = result
+    if (sites) {
+        lines.push(
+            `- Tests with npm's ${library} ${result.npmVersion}: ${summary(result.npmTests)}`,
+            `- Tests with the next ${library}: ${summary(result.nextTests)}`,
+            `- Sites captured: ${sites.npm} with npm's, ${sites.next} with the next`,
+            `- Built output: ${sites.differences.length ? `${sites.differences.length} sites differ` : sites.npm ? 'identical' : 'nothing to compare'}`,
+        )
+    }
+    for (const { folder, npm, next, files } of builds) {
+        const pages = `HTML pages ${npm} with npm's ${library} ${result.npmVersion}, ${next} with the next`
+        lines.push(`- Site \`${folder}\`: ${pages}; ${files.length ? `files that differ: ${files.length}` : 'identical'}`)
+    }
+    lines.push(`- Package versions that differ: ${versions.join(', ') || 'none'}`, '')
     const section = (title, items) => {
         if (items.length) lines.push(`### ${title}`, '', ...list(items), '')
     }
     section('Not checked', gaps)
     section(`Tests that only pass with npm's ${library}`, regressions)
     section('Tests that fail on both sides (no difference)', failingOnBoth)
-    section('Sites that differ', sites.differences.map(({ site, npm, next, files }) => {
+    const captured = (sites?.differences ?? []).map(({ site, npm, next, files }) => {
         const only = npm && next ? '' : ` (built only with ${npm ? 'npm\'s' : 'the next'})`
         return `${site}${only}: ${files.join(', ')}`
-    }))
+    })
+    const built = builds.filter(({ files }) => files.length)
+        .map(({ folder, files }) => `\`${folder}\`: ${files.join(', ')}`)
+    section('Sites that differ', [...captured, ...built])
     if (diff) lines.push(...fenced(diff, 'diff', MAX_DIFF_LINES), '')
     return lines
 }
@@ -520,7 +620,7 @@ async function mapLimit(items, limit, task) {
  * @param {{ release: string|null, repos: string[] }} options
  * @returns {Promise<{ code: number, markdown: string }>}
  */
-async function runCheck({ library, nextPackages }, { release, repos }) {
+async function runCheck({ library, targets = {}, nextPackages }, { release, repos }) {
     const missing = repos.filter((repo) => !fs.existsSync(path.join(WORKSPACE, repo, 'package-lock.json')))
     if (missing.length) throw new Error(`${library}-check: not in ${WORKSPACE}: ${missing.join(', ')}`)
 
@@ -529,10 +629,11 @@ async function runCheck({ library, nextPackages }, { release, repos }) {
         // Built while the repos install and run their first suite.
         const packages = nextPackages(release, dir)
         packages.catch(() => {}) // reported below; every repo awaits it too
-        const results = await mapLimit(repos, PARALLEL_REPOS, (repo) => checkRepo(repo, { library, dir, packages }))
+        const results = await mapLimit(repos, PARALLEL_REPOS, (repo) =>
+            checkRepo(repo, { library, target: targets[repo] ?? SUITE_ONLY, dir, packages }))
         const labels = (await packages).map(({ label }) => label)
         const code = Math.max(...results.map(codeOf))
-        const kept = results.some(({ sites }) => sites?.differences.length) ? path.join(dir, 'captures') : null
+        const kept = results.some(sitesDiffer) ? path.join(dir, 'captures') : null
         const markdown = renderReport({ library, node: process.version, labels, results, kept })
         for (const entry of fs.readdirSync(dir)) {
             if (!kept || entry !== 'captures') fs.rmSync(path.join(dir, entry), { recursive: true, force: true })
