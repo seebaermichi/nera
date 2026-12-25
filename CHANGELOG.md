@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.24.0] - 2026-12-25
+
+### Added
+
+-   `resolveSiteModel` and `resolveTheme` take `trustPackageTheme` (default `true`). With `root` and `trustPackageTheme: false`, a theme installed as a package must lie inside `root` too, its `views/` included: it is looked up only in the `node_modules` folders inside `root`, never with `require.resolve`, and a theme that is not found there (installed above `root`, linked out of it, not installed, or a spec such as `@acme/../../../outside` or an absolute path) gives `code: 'ERR_NERA_OUTSIDE_ROOT'`. Nothing outside is searched or opened; a link inside `root` is only followed to see where it points. For a validator on a server, where a `node_modules` above the checkout is not the site's. Without the option, or without `root`, nothing changes.
+
 ## [4.23.0] - 2026-12-20
 
 ### Added

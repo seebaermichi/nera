@@ -105,6 +105,8 @@ A `folders.<key>` of core's own (`assets`, `pages`, `dist`, `views`, `plugins`) 
 
 Pass `root` (core ≥ 4.22.0) when the site is untrusted, as a validator on someone else's checkout does: nothing whose real path leaves `root` is read or probed. An `app.yaml` outside it (a symlinked config folder) is not read and comes back as `appConfigOutsideRoot: true` with an empty config; a local `theme:` or `NERA_THEME` outside it comes back as `themeError` with `themeErrorCode: 'ERR_NERA_OUTSIDE_ROOT'`. A theme installed as a package may live outside `root` (an `npm link`ed theme). Without `root` nothing is checked.
 
+On a server, also pass `trustPackageTheme: false` (core ≥ 4.24.0; default `true`, no effect without `root`): a package theme must then lie inside `root` as well. It is looked up only in the `node_modules` folders inside `root`, so a theme that is installed above it, linked out of it, not installed at all, or named by something that is no package name (`@acme/../../../outside`, an absolute path) comes back as the same `themeErrorCode: 'ERR_NERA_OUTSIDE_ROOT'`. Nothing outside is searched or opened; a link inside `root` is only followed to see where it points. `resolveTheme` takes both options too and throws an error with that `code`.
+
 ---
 
 ## 🔌 Plugin contract

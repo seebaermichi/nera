@@ -29,12 +29,15 @@ import { resolveTheme } from './theme.js'
 // leaves it is not read: `appConfigOutsideRoot` is true and the config is
 // empty. A local theme outside it is not probed: `themeError` says so and
 // `themeErrorCode` is `'ERR_NERA_OUTSIDE_ROOT'`. `themeErrorCode` carries the
-// code of any theme error that has one, else null. Without `root` nothing is
-// checked, as before.
+// code of any theme error that has one, else null. A theme installed as a
+// package may live outside `root` unless `trustPackageTheme` is false: then one
+// that is not found inside gives the same error, without a lookup outside (see
+// resolveTheme). Without `root` nothing is checked, as before.
 export function resolveSiteModel({
     cwd = process.cwd(),
     settings = defaultSettings,
     root,
+    trustPackageTheme = true,
 } = {}) {
     const configFolder =
         settings?.folders?.config || defaultSettings.folders.config
@@ -65,7 +68,7 @@ export function resolveSiteModel({
     let themeError = null
     let themeErrorCode = null
     try {
-        theme = resolveTheme({ app: appConfig, cwd, root })
+        theme = resolveTheme({ app: appConfig, cwd, root, trustPackageTheme })
     } catch (err) {
         themeError = err.message
         themeErrorCode = err.code ?? null

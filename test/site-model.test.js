@@ -208,6 +208,29 @@ describe('resolveSiteModel with the root option', () => {
         expect(model.themeErrorCode).toBeNull()
         expect(model.roots).toHaveLength(2)
     })
+
+    it('trusts a package theme above the root unless trustPackageTheme is false', async () => {
+        await writeFiles(path.dirname(site), {
+            'site/config/app.yaml': 'theme: docs\n',
+            'node_modules/@nera-static/theme-docs/package.json': '{}',
+            'node_modules/@nera-static/theme-docs/views/index.pug': 'p',
+        })
+
+        const trusted = resolveSiteModel({ cwd: site, root: site })
+        const untrusted = resolveSiteModel({
+            cwd: site,
+            root: site,
+            trustPackageTheme: false,
+        })
+
+        expect(trusted.themeError).toBeNull()
+        expect(trusted.roots).toHaveLength(2)
+        expect(untrusted.theme).toBeNull()
+        expect(untrusted.themeErrorCode).toBe('ERR_NERA_OUTSIDE_ROOT')
+        expect(untrusted.themeError).toEqual(expect.stringContaining('"docs"'))
+        expect(untrusted.themeError).not.toContain(path.dirname(site))
+        expect(untrusted.roots).toHaveLength(1)
+    })
 })
 
 describe('resolveSiteModel with a folders.<key> that is no string', () => {

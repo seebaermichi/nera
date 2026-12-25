@@ -8,6 +8,7 @@ import {
     themePackage,
 } from '@nera-static/plugin-utils/packages'
 import { isInsideReal } from '@nera-static/plugin-utils/files'
+import { isInside } from '@nera-static/plugin-utils/urls'
 import { isPlainObject } from '@nera-static/plugin-utils/values'
 
 // Theme discovery: turn `app.theme` into the root of an installed theme.
@@ -44,29 +45,41 @@ import { isPlainObject } from '@nera-static/plugin-utils/values'
 // own root is where its files may live, so an `npm link`ed or hoisted theme
 // keeps working. The site's config/theme.yaml is read only inside `siteRoot`.
 // Without `siteRoot` nothing is checked, as before.
+//
+// `trustPackageTheme: false` takes that trust away, for a server where a
+// node_modules above the checkout is not the site's: a package theme, its own
+// files included, must lie inside `siteRoot` too, or the same code is thrown.
+// Nothing outside is looked up, so "installed above the site" and "not
+// installed" are one error. It acts only together with `root`.
 export function resolveTheme({
     app,
     cwd = process.cwd(),
     env = process.env,
     root: siteRoot,
+    trustPackageTheme = true,
 } = {}) {
     const spec = themeSpec(app, env)
     if (!spec) return null
 
     const isLocal = spec.startsWith('.')
+    const confined = siteRoot !== undefined && !trustPackageTheme
     const root = isLocal
         ? path.resolve(cwd, spec)
-        : resolvePackageRoot(spec, cwd)
+        : confined
+            ? packageRootInside(spec, cwd, siteRoot)
+            : resolvePackageRoot(spec, cwd)
 
     // The theme root IS the payload root — no wrapper to append (§1b, revised).
     const viewsRoot = path.join(root, 'views')
     const assetsRoot = path.join(root, 'assets')
 
-    // Where the theme's own files may live: the site for a local theme, the
-    // package root for an installed one (D3). Null means nothing is checked.
-    const themeBound = siteRoot === undefined ? null : isLocal ? siteRoot : root
+    // Where the theme's own files may live: the site for a local or an
+    // untrusted package theme, the package root for a trusted one (D3).
+    // Null means nothing is checked.
+    const bound = isLocal || confined ? siteRoot : root
+    const themeBound = siteRoot === undefined ? null : bound
     if (themeBound !== null && !isInsideReal(themeBound, viewsRoot)) {
-        throw outsideRootError(spec)
+        throw isLocal ? outsideRootError(spec) : packageOutsideRootError(spec)
     }
 
     if (!fs.existsSync(viewsRoot)) {
@@ -110,18 +123,32 @@ function siteRelative(cwd, root) {
     return path.relative(from, to) || '.'
 }
 
-// The error for a local theme outside the `root` option. It quotes the spec as
-// written, never the path it resolves to, so a validator's finding reveals
+// An error for a theme outside the `root` option. Its message quotes the spec
+// as written, never the path it resolves to, so a validator's finding reveals
 // nothing about the machine it runs on.
-function outsideRootError(spec) {
-    const err = new Error(
+function outsideRoot(message) {
+    const err = new Error(message)
+    err.code = 'ERR_NERA_OUTSIDE_ROOT'
+    return err
+}
+
+const outsideRootError = (spec) =>
+    outsideRoot(
         `theme: "${spec}" points outside the site folder — keep a local theme ` +
             'inside the site, or install it as a package and set `theme:` in ' +
             'config/app.yaml (or NERA_THEME) to its name',
     )
-    err.code = 'ERR_NERA_OUTSIDE_ROOT'
-    return err
-}
+
+// The one message for a package theme `trustPackageTheme: false` refuses: not
+// installed, installed above the site, linked out of it, or no package name.
+// Telling them apart would take the lookup outside that the option forbids.
+const packageOutsideRootError = (spec) =>
+    outsideRoot(
+        `theme: "${spec}" names no theme package that lies inside the site ` +
+            'folder, its views/ included — install the theme in the site\'s ' +
+            'own node_modules, or set `theme:` in config/app.yaml (or ' +
+            'NERA_THEME) to a theme folder inside the site',
+    )
 
 // The theme spec in effect: NERA_THEME over `app.theme`. An empty NERA_THEME is
 // treated as unset, so `NERA_THEME= nera build` falls back to app.yaml rather
@@ -222,6 +249,48 @@ function resolvePackageRoot(spec, cwd) {
                 `run \`npm install ${pkg}\``,
         )
     }
+}
+
+// The same lookup for `trustPackageTheme: false`: only in the node_modules
+// folders Node would search that lie inside `siteRoot`, nearest first. It never
+// calls `require.resolve`, which probes every folder up to the file system root
+// and Node's global ones. `cwd` and `siteRoot` are compared by their real paths,
+// so a site reached through a link (macOS's /var) keeps its own node_modules.
+//
+// A candidate that leads out through a link ends the search: the build would
+// use it, so a theme further up must not be reported in its place.
+function packageRootInside(spec, cwd, siteRoot) {
+    const pkg = packageName(spec)
+    for (const dir of nodeModulesInside(cwd, siteRoot)) {
+        const root = path.join(dir, pkg)
+        // `@acme/../../../outside` is no package name; dropped by path alone.
+        if (!isInside(dir, root, { self: false })) continue
+        const manifest = path.join(root, 'package.json')
+        if (!isInsideReal(siteRoot, manifest)) break
+        // The real path, as `require.resolve` returns it.
+        if (fs.existsSync(manifest)) {
+            return path.dirname(fs.realpathSync(manifest))
+        }
+    }
+    throw packageOutsideRootError(spec)
+}
+
+// The node_modules folders Node searches from `cwd` that lie inside `siteRoot`,
+// nearest first; none when either folder does not exist.
+function nodeModulesInside(cwd, siteRoot) {
+    let realCwd
+    let realRoot
+    try {
+        realCwd = fs.realpathSync(cwd)
+        realRoot = fs.realpathSync(siteRoot)
+    } catch {
+        return []
+    }
+    // Any package name gives the same folders; the spec is not used, since a
+    // builtin's name (`fs/promises`) gives none.
+    return requireFromSite(realCwd)
+        .resolve.paths('@nera-static/core')
+        .filter((dir) => isInside(realRoot, dir))
 }
 
 // §5: compatibility declarations. A theme declares what it supports two ways,
