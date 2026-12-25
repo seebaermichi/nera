@@ -50,6 +50,9 @@ const MAX_DIFF_LINES = 120
  * @property {Record<string, Target>} [targets] what to check in a repo; without an entry its test suite
  * @property {(release: string|null, dir: string) => Promise<NextPackage[]>} nextPackages
  *   gets the packages to switch to, the published `release` or upstream's source, into `dir`
+ * @property {boolean} [forceOneCopy] when a dependency's range excludes the next version and
+ *   npm would keep the old one next to it: force the next one on it, and say so in the
+ *   report. Without this such a repo is not checked completely.
  */
 
 /**
@@ -212,6 +215,10 @@ export function versionChanges(before, after) {
         .map((name) => `${name.replace('node_modules/', '')} ${before[name] ?? '(none)'} → ${after[name] ?? '(none)'}`)
 }
 
+/** Where a package is installed in a copy, as `node_modules/…` paths. */
+const placesOf = (copy, name) => Object.keys(installedVersions(copy))
+    .filter((place) => `/${place}`.endsWith(`/node_modules/${name}`))
+
 /**
  * Throw unless the copy holds each package exactly once, with the files of its tarball:
  * otherwise the second test run would quietly test the old version.
@@ -219,9 +226,8 @@ export function versionChanges(before, after) {
  * @param {{ name: string, dir: string }[]} packages `dir`: the unpacked tarball
  */
 export function assertInstalled(copy, packages) {
-    const installed = Object.keys(installedVersions(copy))
     for (const { name, dir } of packages) {
-        const places = installed.filter((place) => `/${place}`.endsWith(`/node_modules/${name}`))
+        const places = placesOf(copy, name)
         if (places.length !== 1) throw new Error(`expected one ${name} in the tree, found ${places.length}: ${places.join(', ')}`)
         const target = path.join(copy, places[0])
         const wanted = hashFiles(dir, filesIn(dir))
@@ -229,6 +235,61 @@ export function assertInstalled(copy, packages) {
             throw new Error(`${places[0]} does not hold the files of the ${name} tarball`)
         }
     }
+}
+
+/**
+ * A manifest that makes npm install each package once, whatever range a dependency asks
+ * for. The package is a direct dependency too: npm refuses an override that contradicts
+ * one, and without one it would keep a copy per dependent instead of a single one on top.
+ * @param {object} manifest a `package.json`
+ * @param {Pick<NextPackage, 'name'|'tarball'>[]} packages
+ * @returns {object}
+ */
+export function forcedManifest(manifest, packages) {
+    const forced = { ...manifest, dependencies: { ...manifest.dependencies }, overrides: { ...manifest.overrides } }
+    for (const { name, tarball } of packages) {
+        const spec = `file:${tarball}`
+        const listed = ['devDependencies', 'optionalDependencies'].find((field) => manifest[field]?.[name]) ?? 'dependencies'
+        forced[listed] = { ...forced[listed], [name]: spec }
+        // An object holds overrides for the package's own dependencies; `.` is the package.
+        const own = manifest.overrides?.[name]
+        forced.overrides[name] = own && typeof own === 'object' ? { ...own, '.': spec } : spec
+    }
+    return forced
+}
+
+/** `npm install` in a copy; --no-save keeps the lockfile, so only what the next version needs changes. */
+const npmInstall = (copy, tarballs) =>
+    exec('npm', ['install', '--no-save', '--ignore-scripts', '--no-audit', '--no-fund', ...tarballs], { cwd: copy })
+
+/**
+ * Switch a copy to the next packages, and prove it. Its manifests are the same afterwards.
+ * @param {string} copy
+ * @param {NextPackage[]} packages
+ * @param {{ forceOneCopy?: boolean, install?: typeof npmInstall }} [options]
+ *   `forceOneCopy`: see `Check`; `install` is replaced in the tests
+ * @returns {Promise<string[]>} the dependencies the next version was forced on, empty when their ranges allow it
+ */
+export async function switchPackages(copy, packages, { forceOneCopy = false, install = npmInstall } = {}) {
+    const manifests = hashFiles(copy, MANIFESTS)
+    await install(copy, packages.map(({ tarball }) => tarball))
+    const nested = packages.flatMap(({ name }) => placesOf(copy, name)
+        .filter((place) => place !== `node_modules/${name}`)
+        .map((place) => place.slice('node_modules/'.length, -`/node_modules/${name}`.length)))
+    const forced = forceOneCopy ? [...new Set(nested)].sort() : []
+    if (forced.length) {
+        const file = path.join(copy, 'package.json')
+        const original = fs.readFileSync(file)
+        fs.writeFileSync(file, JSON.stringify(forcedManifest(JSON.parse(original), packages), null, 4))
+        try {
+            await install(copy, [])
+        } finally {
+            fs.writeFileSync(file, original)
+        }
+    }
+    if (hashFiles(copy, MANIFESTS) !== manifests) throw new Error(`the switch changed ${MANIFESTS.join(' or ')}`)
+    assertInstalled(copy, packages)
+    return forced
 }
 
 // Stands for a test file that fails although none of its tests does: it does not load, or
@@ -430,7 +491,7 @@ function compareSuites({ library, captures, npmTests, nextTests }) {
 }
 
 /** Compare one repo on both sides, in a copy below `dir`. */
-async function compareRepo(repo, { library, target: { suite, sites }, dir, packages }) {
+async function compareRepo(repo, { library, forceOneCopy, target: { suite, sites }, dir, packages }) {
     const copy = path.join(dir, 'copies', repo)
     const captures = path.join(dir, 'captures', repo)
     fs.mkdirSync(copy, { recursive: true })
@@ -453,13 +514,8 @@ async function compareRepo(repo, { library, target: { suite, sites }, dir, packa
     const before = installedVersions(copy)
     const npm = await runSide('npm', `npm's ${library}`)
 
-    const nextPackages = await packages
-    const manifests = hashFiles(copy, MANIFESTS)
-    // --no-save keeps the lockfile, so only what the next version needs changes.
-    await exec('npm', ['install', '--no-save', '--ignore-scripts', '--no-audit', '--no-fund', ...nextPackages.map(({ tarball }) => tarball)], { cwd: copy })
-    if (hashFiles(copy, MANIFESTS) !== manifests) throw new Error(`the switch changed ${MANIFESTS.join(' or ')}`)
-    assertInstalled(copy, nextPackages)
-    const next = await runSide('next', `the next ${library}`)
+    const forced = await switchPackages(copy, await packages, { forceOneCopy })
+    const next = await runSide('next', `the next ${library}${forced.length ? ` (forced on ${forced.join(', ')})` : ''}`)
 
     const suites = suite
         ? compareSuites({ library, captures, npmTests: npm.tests, nextTests: next.tests })
@@ -467,6 +523,7 @@ async function compareRepo(repo, { library, target: { suite, sites }, dir, packa
     const builds = sites.map(({ folder }, i) => compareBuilds(folder, npm.outputs[i], next.outputs[i]))
     return {
         npmVersion: before[`node_modules/${library}`],
+        forced,
         ...suites,
         builds,
         versions: versionChanges(before, installedVersions(copy)),
@@ -553,7 +610,14 @@ function renderRepo(library, result) {
         lines.push(`- Commit: ${result.commit}${local}`, `- The real repo: ${real}`)
     }
     if (result.error) return [...lines, '- Error:', '', ...fenced(result.error, 'text'), '']
-    const { sites, builds, regressions, failingOnBoth, gaps, versions, diff } = result
+    const { forced, sites, builds, regressions, failingOnBoth, gaps, versions, diff } = result
+    if (forced.length) {
+        const dependents = forced.map((name) => `\`${name}\``).join(', ')
+        lines.push(
+            `- **Forced:** the range of ${dependents} excludes the next ${library}; it was installed anyway, `
+            + 'in the copy only. No user gets this combination from npm yet',
+        )
+    }
     if (sites) {
         lines.push(
             `- Tests with npm's ${library} ${result.npmVersion}: ${summary(result.npmTests)}`,
@@ -620,7 +684,7 @@ async function mapLimit(items, limit, task) {
  * @param {{ release: string|null, repos: string[] }} options
  * @returns {Promise<{ code: number, markdown: string }>}
  */
-async function runCheck({ library, targets = {}, nextPackages }, { release, repos }) {
+async function runCheck({ library, targets = {}, nextPackages, forceOneCopy }, { release, repos }) {
     const missing = repos.filter((repo) => !fs.existsSync(path.join(WORKSPACE, repo, 'package-lock.json')))
     if (missing.length) throw new Error(`${library}-check: not in ${WORKSPACE}: ${missing.join(', ')}`)
 
@@ -630,7 +694,7 @@ async function runCheck({ library, targets = {}, nextPackages }, { release, repo
         const packages = nextPackages(release, dir)
         packages.catch(() => {}) // reported below; every repo awaits it too
         const results = await mapLimit(repos, PARALLEL_REPOS, (repo) =>
-            checkRepo(repo, { library, target: targets[repo] ?? SUITE_ONLY, dir, packages }))
+            checkRepo(repo, { library, forceOneCopy, target: targets[repo] ?? SUITE_ONLY, dir, packages }))
         const labels = (await packages).map(({ label }) => label)
         const code = Math.max(...results.map(codeOf))
         const kept = results.some(sitesDiffer) ? path.join(dir, 'captures') : null

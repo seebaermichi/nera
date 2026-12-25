@@ -10,6 +10,10 @@
 // Needs a Node that js-beautify's default branch supports (CHECK.node), git, tar, bash and
 // the network.
 //
+// A release outside the range of the published core or plugin-stacks (a 3.x while they ask
+// for ^2.0.3) is forced on them in the copies, and the report says so: it then shows what
+// users get once both are released with the new range, not what they get today.
+//
 // How it works, that it never changes a repo, and the exit codes (0 no difference,
 // 1 a difference, 2 not checked completely): scripts/downstream/check.js.
 import path from 'node:path'
@@ -42,6 +46,7 @@ export const CHECK = {
     nextPackages: async (release, dir) => release
         ? [await downloadPublished(LIBRARY, release, dir)]
         : buildUpstreams([UPSTREAM], dir, { library: LIBRARY }),
+    forceOneCopy: true,
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) await main(CHECK)

@@ -6,8 +6,8 @@ import { pathToFileURL } from 'node:url'
 import { listFiles, tempDir, writeFiles } from '@nera-static/test-utils'
 import { captureSites, ERRORS_FILE } from '../scripts/downstream/capture.js'
 import {
-    assertInstalled, buildSite, codeOf, compareBuilds, compareCaptures, compareTests, gapsOf, readTests, renderReport,
-    versionChanges,
+    assertInstalled, buildSite, codeOf, compareBuilds, compareCaptures, compareTests, forcedManifest, gapsOf, readTests,
+    renderReport, switchPackages, versionChanges,
 } from '../scripts/downstream/check.js'
 
 const CAPTURE = path.resolve(import.meta.dirname, '../scripts/downstream/capture.js')
@@ -35,6 +35,7 @@ const result = (overrides = {}) => ({
     nextTests: side({ a: 'passed' }),
     sites: { npm: 1, next: 1, differences: [] },
     builds: [],
+    forced: [],
     regressions: [],
     failingOnBoth: [],
     versions: [],
@@ -274,6 +275,91 @@ describe('the packages in the tree', () => {
         const before = { 'node_modules/parse5': '7.3.0', 'node_modules/a': '1.0.0', 'node_modules/b': '1.0.0' }
         const after = { 'node_modules/parse5': '8.0.0', 'node_modules/b': '1.0.0', 'node_modules/c': '1.0.0' }
         expect(versionChanges(before, after)).toEqual(['a 1.0.0 → (none)', 'c (none) → 1.0.0', 'parse5 7.3.0 → 8.0.0'])
+    })
+})
+
+describe('forcing one copy', () => {
+    const next = { name: LIBRARY, tarball: '/tmp/demo-lib-3.0.0.tgz' }
+    const spec = 'file:/tmp/demo-lib-3.0.0.tgz'
+
+    it('adds the override and the direct dependency to a manifest without them', () => {
+        const manifest = { name: 'site', dependencies: { pug: '^3.0.2' } }
+        expect(forcedManifest(manifest, [next])).toEqual({
+            name: 'site',
+            dependencies: { pug: '^3.0.2', [LIBRARY]: spec },
+            overrides: { [LIBRARY]: spec },
+        })
+        expect(manifest).toEqual({ name: 'site', dependencies: { pug: '^3.0.2' } })
+    })
+
+    it('keeps the other overrides, and those for the package\'s own dependencies', () => {
+        const own = { glob: '^14.0.2', editorconfig: { minimatch: '^11.0.1' } }
+        const { overrides } = forcedManifest({ overrides: { 'shell-quote': '^1.9.0', [LIBRARY]: own } }, [next])
+        expect(overrides).toEqual({ 'shell-quote': '^1.9.0', [LIBRARY]: { ...own, '.': spec } })
+        expect(forcedManifest({ overrides: { [LIBRARY]: '^2.0.0' } }, [next]).overrides).toEqual({ [LIBRARY]: spec })
+    })
+
+    it('changes a direct dependency where it is listed, since npm refuses a contradicting override', () => {
+        expect(forcedManifest({ dependencies: { [LIBRARY]: '^2.0.3' } }, [next]).dependencies).toEqual({ [LIBRARY]: spec })
+        expect(forcedManifest({ devDependencies: { [LIBRARY]: '^2.0.3', a: '1' } }, [next])).toEqual({
+            dependencies: {},
+            devDependencies: { [LIBRARY]: spec, a: '1' },
+            overrides: { [LIBRARY]: spec },
+        })
+    })
+
+    const MANIFEST = '{ "name": "site" }\n'
+    const NESTED = 'node_modules/@nera-static/core/node_modules/demo-lib'
+
+    /**
+     * Switch a copy with a stand-in for npm: it installs the next package on top, and keeps
+     * an old one below core when `outside` its range, unless the manifest has the override.
+     */
+    const switchCopy = async ({ outside, forceOneCopy, ignoresOverride = false }) => {
+        const copy = writeFiles(tempDir('nera-copy-'), { 'package.json': MANIFEST, 'package-lock.json': '{}' })
+        const packages = [{ ...next, dir: writeFiles(tempDir('nera-tarball-'), { 'index.js': 'new' }) }]
+        const installs = []
+        const install = async (dir, tarballs) => {
+            const { overrides } = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf-8'))
+            installs.push({ tarballs, overrides })
+            fs.rmSync(path.join(dir, 'node_modules'), { recursive: true, force: true })
+            const places = { 'node_modules/demo-lib': 'new' }
+            if (outside && (!overrides || ignoresOverride)) places[NESTED] = 'old'
+            writeFiles(dir, {
+                'node_modules/.package-lock.json': JSON.stringify({
+                    packages: Object.fromEntries(Object.keys(places).map((place) => [place, { version: '1.0.0' }])),
+                }),
+                ...Object.fromEntries(Object.entries(places).map(([place, content]) => [`${place}/index.js`, content])),
+            })
+        }
+        const outcome = await switchPackages(copy, packages, { forceOneCopy, install })
+            .then((forced) => ({ forced }), (error) => ({ error: error.message }))
+        return { ...outcome, installs, manifest: fs.readFileSync(path.join(copy, 'package.json'), 'utf-8') }
+    }
+    const plain = { tarballs: [next.tarball], overrides: undefined }
+    const forcing = { tarballs: [], overrides: { [LIBRARY]: spec } }
+
+    it('installs again with the override when a second copy is left, and restores the manifest', async () => {
+        expect(await switchCopy({ outside: true, forceOneCopy: true }))
+            .toEqual({ forced: ['@nera-static/core'], installs: [plain, forcing], manifest: MANIFEST })
+    })
+
+    it('leaves a version inside the ranges alone', async () => {
+        expect(await switchCopy({ outside: false, forceOneCopy: true }))
+            .toEqual({ forced: [], installs: [plain], manifest: MANIFEST })
+    })
+
+    it('refuses the second copy without the setting, or when npm ignores the override', async () => {
+        const error = expect.stringMatching(/expected one demo-lib in the tree, found 2/)
+        expect(await switchCopy({ outside: true })).toEqual({ error, installs: [plain], manifest: MANIFEST })
+        expect(await switchCopy({ outside: true, forceOneCopy: true, ignoresOverride: true }))
+            .toEqual({ error, installs: [plain, forcing], manifest: MANIFEST })
+    })
+
+    it('is named in the report, and only then', () => {
+        expect(report(result({ forced: ['@nera-static/core'] })))
+            .toMatch(/- \*\*Forced:\*\* the range of `@nera-static\/core` excludes the next demo-lib/)
+        expect(report(result())).not.toMatch(/forced/i)
     })
 })
 

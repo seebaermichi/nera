@@ -37,4 +37,8 @@ describe('the targets', () => {
         expect(targets.flatMap(([repo, { sites }]) => sites.map(({ folder }) => path.join(repo, folder))))
             .toEqual(['generator', 'nera-website', 'nera-theme-business/test/site'])
     })
+
+    it('get one js-beautify, also one outside the ranges of core and plugin-stacks', () => {
+        expect(CHECK.forceOneCopy).toBe(true)
+    })
 })
