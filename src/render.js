@@ -17,6 +17,7 @@ import {
 } from '@nera-static/plugin-utils/urls'
 import { resolveEntry } from './resolve.js'
 import { compileLayout } from './engine.js'
+import { copyPreserving } from './output.js'
 
 // `quiet` drops dotenv's `◇ injected env (N) from .env` banner from every build;
 // the `.env` values are still loaded into `process.env`.
@@ -351,16 +352,6 @@ const JUNK = new RegExp([
     /^\.LSOverride$/, /^Icon\r$/, /^\._.*/, /^\.Spotlight-V100(?:$|\/)/, /\.Trashes/, /^__MACOSX$/, /~$/,
     /^Thumbs\.db$/, /^ehthumbs\.db$/, /^[Dd]esktop\.ini$/, /@eaDir$/,
 ].map((re) => re.source).join('|'))
-
-// Copy one file, creating its directory and keeping its mode and timestamps,
-// as cpy's copy-file did.
-const copyPreserving = async (from, to) => {
-    await fs.mkdir(path.dirname(to), { recursive: true })
-    await fs.copyFile(from, to)
-    const { atime, mtime, mode } = await fs.stat(from)
-    await fs.utimes(to, atime, mtime)
-    await fs.chmod(to, mode)
-}
 
 // `ignoreBase` is the directory to read `.neraignore` from:
 //   - omitted → the source's parent (back-compat with the pre-theme layout,

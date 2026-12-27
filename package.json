@@ -30,6 +30,7 @@
         "src/core.js",
         "src/engine.js",
         "src/index.js",
+        "src/output.js",
         "src/render.js",
         "src/resolve.js",
         "src/setup-plugins.js",
