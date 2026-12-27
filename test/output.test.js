@@ -262,6 +262,57 @@ describe('syncFolder', () => {
         expect(contents(to)).toEqual({ 'index.html': 'old', 'gone.html': 'gone', 'style.css': 'new' })
     })
 
+    describe('while another program holds a file open', () => {
+        // `method` fails with `code` for the entry `name`, `times` times.
+        // Returns the number of tries so far.
+        const busy = (method, name, code, times) => {
+            const original = fs[method]
+            let tries = 0
+            vi.spyOn(fs, method).mockImplementation(async (...args) => {
+                const target = method === 'rename' ? args[1] : args[0]
+                if (path.basename(target) !== name) return original(...args)
+                tries++
+                if (tries <= times) throw Object.assign(new Error(`${code}: ${name}`), { code })
+                return original(...args)
+            })
+            return () => tries
+        }
+
+        beforeEach(() => {
+            build({ 'index.html': 'new' })
+            output({ 'index.html': 'old', 'gone.html': 'gone' })
+        })
+
+        it.each(['EPERM', 'EBUSY', 'EACCES'])('tries a rename and a delete again on %s', async (code) => {
+            const renames = busy('rename', 'index.html', code, 2)
+            const deletes = busy('rm', 'gone.html', code, 2)
+
+            await syncFolder(from, to)
+
+            expect(contents(to)).toEqual({ 'index.html': 'new' })
+            expect([renames(), deletes()]).toEqual([3, 3])
+        })
+
+        it('gives up after about a second with the original error and keeps the old file', async () => {
+            const renames = busy('rename', 'index.html', 'EPERM', Infinity)
+            const start = performance.now()
+
+            await expect(syncFolder(from, to)).rejects.toThrow('EPERM: index.html')
+
+            expect(performance.now() - start).toBeGreaterThan(900)
+            expect(renames()).toBe(6)
+            expect(contents(to)).toEqual({ 'index.html': 'old', 'gone.html': 'gone' })
+        })
+
+        it('does not try again on another error', async () => {
+            const renames = busy('rename', 'index.html', 'ENOSPC', Infinity)
+
+            await expect(syncFolder(from, to)).rejects.toThrow('ENOSPC: index.html')
+
+            expect(renames()).toBe(1)
+        })
+    })
+
     it('deletes a temporary file an interrupted build left behind', async () => {
         build({ 'index.html': 'new' })
         output({ 'index.html': 'old', '.nera-0123456789ab.tmp': 'half' })

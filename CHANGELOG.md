@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 -   A build no longer empties `public/` (`folders.dist`) before it writes it. The site is built in a temporary folder and `public/` is then brought in line with it file by file, so an existing page is never missing or half written, and a browser tab open during a build no longer gets stuck on a 404. A build that fails while rendering leaves the previous output as it was. A file whose content did not change is not written again and keeps its timestamp; files the build did not produce are still deleted. The rendered output is the same.
+-   An asset that cannot be copied (an unreadable file, a full disk) fails the build with a message that names the file, and the previous output stays. Until now the error was only logged and the build went on without that asset and the ones after it. **A site whose build log shows `Copy failed:` now gets a failed build** until the file is readable. A missing assets folder and a dangling link are still no error.
+-   A plugin or site asset replaces a read-only file of the same path that the theme or a plugin brought, instead of failing to copy.
+-   A file in `public/` that another program holds open for a moment (a virus scanner or an editor on Windows) no longer fails the build at once: renaming and deleting it is tried again for about a second.
 
 ### Deprecated
 

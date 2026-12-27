@@ -180,6 +180,60 @@ describe('copyFolder', () => {
         expect(files).toContain('ignore.txt')
     })
 
+    // Root reads every file, so there it cannot fail that way.
+    it.skipIf(process.getuid?.() === 0)('rejects with the source and the file when a file cannot be read', async () => {
+        const file = path.join(srcDir, 'locked.txt')
+        await fs.writeFile(file, 'x', { mode: 0o000 })
+
+        const error = await copyFolder(srcDir, publicDir, null, 'theme assets').catch((err) => err)
+
+        expect(error).toBeInstanceOf(Error)
+        expect(error.message).toContain(`Could not copy theme assets: ${file}: EACCES`)
+        expect(error.cause.code).toBe('EACCES')
+    })
+
+    it.skipIf(process.getuid?.() === 0)('rejects with the folder when a folder cannot be listed', async () => {
+        const folder = path.join(srcDir, 'locked')
+        await fs.mkdir(folder, { mode: 0o000 })
+
+        try {
+            await expect(copyFolder(srcDir, publicDir, null, 'site assets'))
+                .rejects.toThrow(`Could not copy site assets: ${folder}: EACCES`)
+        } finally {
+            await fs.chmod(folder, 0o755)
+        }
+    })
+
+    // The copy keeps the mode, so the site pass can meet a theme's 0444 file.
+    it('replaces a read-only file of an earlier pass', async () => {
+        await fs.mkdir(publicDir)
+        await fs.writeFile(path.join(publicDir, 'include.txt'), 'theme', { mode: 0o444 })
+
+        await copyFolder(srcDir, publicDir)
+
+        expect(await fs.readFile(path.join(publicDir, 'include.txt'), 'utf8')).toBe('Include me')
+    })
+
+    it.skipIf(process.getuid?.() === 0)('keeps the file of an earlier pass when the new one cannot be read', async () => {
+        const target = path.join(publicDir, 'locked.txt')
+        await fs.mkdir(publicDir)
+        await fs.writeFile(target, 'old')
+        await fs.writeFile(path.join(srcDir, 'locked.txt'), 'new', { mode: 0o000 })
+
+        await expect(copyFolder(srcDir, publicDir, null)).rejects.toThrow('EACCES')
+
+        expect(await fs.readFile(target, 'utf8')).toBe('old')
+    })
+
+    // `watch-assets.js` starts a copy per change, also while one is running.
+    it('lets copies into the same folder overlap', async () => {
+        for (let i = 0; i < 30; i++) await fs.writeFile(path.join(srcDir, `${i}.txt`), 'x')
+
+        await Promise.all([1, 2, 3].map(() => copyFolder(srcDir, publicDir, null)))
+
+        expect((await fs.readdir(publicDir)).length).toBe((await fs.readdir(srcDir)).length)
+    })
+
     // The theme, plugin and site passes each log a line; the label tells
     // them apart in the build log instead of three bare "Assets copied".
     describe('log line', () => {
@@ -245,6 +299,19 @@ describe('copyPluginAssets', () => {
         expect(log.mock.calls.map((args) => args.at(-1))).toEqual([
             'Plugin "code-blocks" assets copied',
         ])
+    })
+
+    it('replaces a read-only file of an earlier pass with a single file', async () => {
+        const target = path.join(tmpRoot, 'public')
+        await fs.mkdir(target)
+        await fs.writeFile(path.join(target, 'a.css'), 'theme', { mode: 0o444 })
+
+        await copyPluginAssets(
+            [{ from: path.join(tmpRoot, 'payload', 'a.css'), to: 'a.css', plugin: 'code-blocks' }],
+            target,
+        )
+
+        expect(await fs.readFile(path.join(target, 'a.css'), 'utf8')).toBe('a {}')
     })
 })
 

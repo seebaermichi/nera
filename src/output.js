@@ -11,6 +11,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
+import { setTimeout } from 'node:timers/promises'
 import { walkFiles } from '@nera-static/plugin-utils/files'
 
 // Pages are written after everything else, so a new page never points at an
@@ -20,8 +21,33 @@ const PAGE = /\.html?$/i
 // How many bytes of two files are compared at a time.
 const CHUNK = 1024 * 1024
 
+// The codes a rename or delete fails with on Windows while another program (a
+// virus scanner, an editor, a server) holds the file open.
+const BUSY = new Set(['EACCES', 'EBUSY', 'EPERM'])
+
+// The pauses in milliseconds before each new try, a second in total. A real
+// permission error has the same codes, so it must not take long to show.
+const RETRY_DELAYS = [50, 100, 200, 300, 350]
+
+// Run `change`, again after a pause while something is busy. In the end it
+// rejects with the error of the last try, any other error at once. The
+// `maxRetries` of `fs.rm` does not cover EACCES, and `fs.rename` has none.
+const retryBusy = async (change) => {
+    for (const delay of RETRY_DELAYS) {
+        try {
+            return await change()
+        } catch (error) {
+            if (!BUSY.has(error.code)) throw error
+            await setTimeout(delay)
+        }
+    }
+    return change()
+}
+
+const rename = (from, to) => retryBusy(() => fs.rename(from, to))
+
 // Removes a file, a link (never what it points to) or a folder with its content.
-const remove = (target) => fs.rm(target, { recursive: true, force: true })
+const remove = (target) => retryBusy(() => fs.rm(target, { recursive: true, force: true }))
 
 // What is at `target` itself, links not followed; `undefined` when nothing is.
 // `bigint`, because an inode number on Windows can exceed what a Number holds.
@@ -99,7 +125,7 @@ const alignNames = async (folder, wanted) => {
         const found = await nameOnDisk(folder, name, names)
         // Two wanted names that are one entry on this disk: either will do.
         if (found === undefined || wanted.has(found)) continue
-        await fs.rename(path.join(folder, found), path.join(folder, name))
+        await rename(path.join(folder, found), path.join(folder, name))
         names.delete(found)
         names.add(name)
     }
@@ -155,9 +181,11 @@ const replaceFile = async (from, to) => {
         await copyPreserving(from, temporary)
         // A file can be renamed over a file or a link, but not over a folder.
         if ((await statEntry(to))?.isDirectory()) await remove(to)
-        await fs.rename(temporary, to)
+        await rename(temporary, to)
     } catch (error) {
-        await remove(temporary)
+        // The next sync deletes it if it cannot be removed now; the error to
+        // report is the one that stopped the copy.
+        await remove(temporary).catch(() => {})
         throw error
     }
 }
@@ -195,7 +223,8 @@ const removeStale = async (to, keep, folder = '') => {
  * The order is assets, pages, deletions. An empty folder is not carried over.
  *
  * `to` stays the same folder, and is created when it is missing. Links in it
- * are replaced or removed, never followed; that goes for `to` itself too.
+ * are replaced or removed, never followed; that goes for `to` itself too. A file
+ * another program holds open is tried again for about a second.
  *
  * @param {string} from the finished build; it must exist and is not changed
  * @param {string} to the output folder; what is not in `from` is deleted there

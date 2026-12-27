@@ -166,6 +166,31 @@ describe('run() over an earlier build', () => {
         expect(fssync.readdirSync(temporary)).toEqual([])
     })
 
+    // Root reads every file, so there it cannot fail that way.
+    it.skipIf(process.getuid?.() === 0)('leaves the output and the temp folder as they were when an asset cannot be copied', async () => {
+        await run({ folders: folders(root) })
+        const before = snapshot(dist)
+
+        writeFiles(root, { 'pages/index.md': markdown('home two') })
+        const locked = path.join(root, 'assets/css/main.css')
+        fssync.chmodSync(locked, 0o000)
+        await expect(run({ folders: folders(root) })).rejects.toThrow(`Could not copy site assets: ${locked}`)
+
+        expect(snapshot(dist)).toEqual(before)
+        expect(fssync.readdirSync(temporary)).toEqual([])
+    })
+
+    it('builds without an assets folder and with a dangling link in it', async () => {
+        fssync.rmSync(path.join(root, 'assets'), { recursive: true })
+        await run({ folders: folders(root) })
+        expect(listFiles(dist)).toEqual(['index.html'])
+
+        fssync.mkdirSync(path.join(root, 'assets'))
+        fssync.symlinkSync(path.join(root, 'nowhere'), path.join(root, 'assets/dangling.css'))
+        await run({ folders: folders(root) })
+        expect(listFiles(dist)).toEqual(['index.html'])
+    })
+
     it('replaces what changed, deletes what is gone, leaves the rest and the temp folder alone', async () => {
         writeFiles(root, { 'pages/blog/gone.md': markdown('gone'), 'assets/gone.css': 'x' })
         await run({ folders: folders(root) })

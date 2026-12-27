@@ -19,14 +19,21 @@ const distFolder = path.join(siteRoot, 'public')
 
 // Read the site's .neraignore from the site root, matching the render
 // pipeline — it stays there even though assets now live under theme/assets.
-const initialCopy = () => copyFolder(sourceFolder, distFolder, siteRoot, 'site assets')
+// A failed copy is only logged: the file may be readable again at the next change.
+const copyAssets = async () => {
+    try {
+        await copyFolder(sourceFolder, distFolder, siteRoot, 'site assets')
+    } catch (error) {
+        console.error(`[watch-assets] ${error.message}`)
+    }
+}
 
 // Initial copy
-await initialCopy()
+await copyAssets()
 
 chokidar
     .watch(sourceFolder, { ignoreInitial: true })
     .on('all', async (event, filePath) => {
         console.log(`[watch-assets] ${event} → ${filePath}`)
-        await initialCopy()
+        await copyAssets()
     })

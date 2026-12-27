@@ -353,6 +353,25 @@ const JUNK = new RegExp([
     /^Thumbs\.db$/, /^ehthumbs\.db$/, /^[Dd]esktop\.ini$/, /@eaDir$/,
 ].map((re) => re.source).join('|'))
 
+// Run `copy`, which writes `target`. An earlier pass may have put a read-only
+// file there (a copy keeps the mode), which cannot be written over until it is
+// made writable. It is not deleted first: when the source is what cannot be read,
+// the old file stays, and two copies that overlap (`watch-assets.js`) do not
+// remove each other's file.
+const copyOver = async (target, copy) => {
+    try {
+        await copy()
+    } catch (error) {
+        if (!['EACCES', 'EPERM'].includes(error.code)) throw error
+        try {
+            await fs.chmod(target, 0o644)
+        } catch {
+            throw error
+        }
+        await copy()
+    }
+}
+
 // `ignoreBase` is the directory to read `.neraignore` from:
 //   - omitted → the source's parent (back-compat with the pre-theme layout,
 //     where `assets/` sat at the site root so its parent *was* the root)
@@ -363,6 +382,8 @@ const JUNK = new RegExp([
 // `label` names the source in the build log ("Theme assets copied", "No site
 // assets found"), so the theme, plugin and site passes are told apart. Omitted,
 // the log keeps the unlabelled "Assets copied" / "No Assets found".
+// A missing source folder is fine. A file that cannot be read or written rejects:
+// an output without it would replace a good one, so the build has to stop here.
 export const copyFolder = async (
     sourceFolder,
     targetFolder,
@@ -374,6 +395,8 @@ export const copyFolder = async (
             ignoreBase === undefined ? path.dirname(sourceFolder) : ignoreBase
         const ignore = base === null ? [] : readIgnoreList(base)
 
+        // What is being worked on, for the message of a copy that fails.
+        let current = sourceFolder
         try {
             // Dotfiles included (`.htaccess`, `.well-known/`), junk matched by
             // basename. plugin-utils' `walkFiles` follows symlinks like cpy's
@@ -382,17 +405,19 @@ export const copyFolder = async (
             for (const file of walkFiles(sourceFolder, { dotfiles: true })) {
                 if (JUNK.test(path.basename(file))) continue
                 if (isIgnoredAsset(ignore, file, sourceFolder)) continue
-                await copyPreserving(
-                    file,
-                    path.join(targetFolder, path.relative(sourceFolder, file)),
-                )
+                current = file
+                const target = path.join(targetFolder, path.relative(sourceFolder, file))
+                await copyOver(target, () => copyPreserving(file, target))
             }
             console.log(
                 SUCCESS_COLOR,
                 `${label.charAt(0).toUpperCase()}${label.slice(1)} copied`,
             )
         } catch (err) {
-            console.error('Copy failed:', err)
+            // A folder that cannot be listed fails before `current` moves on, and
+            // only the error knows which one it is.
+            const failed = current === sourceFolder ? (err.path ?? current) : current
+            throw new Error(`Could not copy ${label}: ${failed}: ${err.message}`, { cause: err })
         }
     } else {
         console.log(SUCCESS_COLOR, `No ${label} found`)
@@ -426,7 +451,7 @@ export const copyPluginAssets = async (assets = [], targetFolder) => {
             )
         } else {
             await fs.mkdir(path.dirname(target), { recursive: true })
-            await fs.copyFile(from, target)
+            await copyOver(target, () => fs.copyFile(from, target))
         }
     }
 }
