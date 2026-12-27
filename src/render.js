@@ -514,6 +514,16 @@ export const createHtmlFiles = async (
     }
 }
 
+/**
+ * Delete a folder with its content; a missing one is no error, and a failure is
+ * only logged. The build no longer uses it: it replaces the output folder file
+ * by file.
+ *
+ * @deprecated Use `fs.rm(folder, { recursive: true, force: true })` from
+ * `node:fs/promises`; this export is removed in 5.0.
+ * @param {string} folder
+ * @returns {Promise<void>}
+ */
 export const deleteFolder = async (folder) => {
     if (fssync.existsSync(folder)) {
         try {

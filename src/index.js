@@ -1,15 +1,62 @@
+import fs from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import { loadAppData, getPagesData, defaultSettings } from './core.js'
 import { getPluginsData } from './setup-plugins.js'
 import {
     copyFolder,
     copyPluginAssets,
-    deleteFolder,
     createHtmlFiles,
     rewriteAssetUrls,
     hashAssetUrls,
 } from './render.js'
+import { syncFolder } from './output.js'
 import { resolveTheme, checkThemeCompatibility } from './theme.js'
+
+// The render stages, all of them into `target`: pages, assets, URL rewrites.
+const renderSite = async (data, { views, assets, theme }, target) => {
+    await createHtmlFiles(data, views, target, theme)
+
+    // Assets layer like views: theme first, site second, so a site file with
+    // the same path overwrites the theme's (§2). A theme that ships no assets
+    // is fine — copyFolder no-ops on a missing source. The theme pass passes
+    // `null` so it is unfiltered — a theme package's payload is author-controlled
+    // and must not be dropped by anyone's .neraignore (§2d). The site pass reads
+    // the site's own .neraignore from the site root (`process.cwd()`, not '.',
+    // so fs is never handed a relative path), so it keeps filtering the site's
+    // assets even though they now live under `theme/assets`.
+    if (theme) {
+        await copyFolder(theme.assetsRoot, target, null, 'theme assets')
+    }
+    // Plugin assets (`getAssets`) sit between the two: they override the
+    // theme and the site overrides them. Unfiltered like the theme pass — the
+    // payload is plugin-controlled.
+    await copyPluginAssets(data.assets, target)
+    await copyFolder(assets, target, process.cwd(), 'site assets')
+
+    // Subdirectory deploys: prefix root-absolute URLs inside copied assets that
+    // the HTML rewrite can't reach (CSS `url(/…)`, the web app manifest). Runs
+    // after both asset passes; no-op when `base_path` is unset.
+    await rewriteAssetUrls(target, data.app.basePath)
+
+    // Cache busting: append `?v=<content hash>` to local asset URLs in the
+    // output. Last, so it hashes the final files behind the final URLs. No-op
+    // unless `asset_hashing: true` is set in config/app.yaml.
+    await hashAssetUrls(target, data.app.basePath, data.app.asset_hashing === true)
+}
+
+// A leftover in the temp folder is no reason to fail a finished build, or to
+// hide the error of a failed one.
+const removeStaging = async (staging) => {
+    try {
+        await fs.rm(staging, { recursive: true, force: true })
+    } catch (error) {
+        console.warn(
+            `⚠️ Nera: could not remove the temporary build folder ${staging}, ` +
+                `delete it by hand: ${error.message}`,
+        )
+    }
+}
 
 const run = async (settings = defaultSettings) => {
     let data = loadAppData(settings)
@@ -73,35 +120,23 @@ const run = async (settings = defaultSettings) => {
     data.pagesData = getPagesData(data.pages, pages)
     data = await getPluginsData(data, plugins)
 
-    await deleteFolder(dist)
-    await createHtmlFiles(data, views, dist, theme)
-
-    // Assets layer like views: theme first, site second, so a site file with
-    // the same path overwrites the theme's (§2). A theme that ships no assets
-    // is fine — copyFolder no-ops on a missing source. The theme pass passes
-    // `null` so it is unfiltered — a theme package's payload is author-controlled
-    // and must not be dropped by anyone's .neraignore (§2d). The site pass reads
-    // the site's own .neraignore from the site root (`process.cwd()`, not '.',
-    // so fs is never handed a relative path), so it keeps filtering the site's
-    // assets even though they now live under `theme/assets`.
-    if (theme) {
-        await copyFolder(theme.assetsRoot, dist, null, 'theme assets')
+    // A caller's `settings` without a `dist` names no folder to sync. As ever,
+    // writing the first page fails on it.
+    if (typeof dist !== 'string') {
+        await renderSite(data, { views, assets, theme }, dist)
+        return
     }
-    // Plugin assets (`getAssets`) sit between the two: they override the
-    // theme and the site overrides them. Unfiltered like the theme pass — the
-    // payload is plugin-controlled.
-    await copyPluginAssets(data.assets, dist)
-    await copyFolder(assets, dist, process.cwd(), 'site assets')
 
-    // Subdirectory deploys: prefix root-absolute URLs inside copied assets that
-    // the HTML rewrite can't reach (CSS `url(/…)`, the web app manifest). Runs
-    // after both asset passes; no-op when `base_path` is unset.
-    await rewriteAssetUrls(dist, data.app.basePath)
-
-    // Cache busting: append `?v=<content hash>` to local asset URLs in the
-    // output. Last, so it hashes the final files behind the final URLs. No-op
-    // unless `asset_hashing: true` is set in config/app.yaml.
-    await hashAssetUrls(dist, data.app.basePath, data.app.asset_hashing === true)
+    // The complete output is built in a temporary folder and only then brought
+    // into `dist`, so no page is missing while the build runs, and a build that
+    // fails leaves the previous output as it was.
+    const staging = await fs.mkdtemp(path.join(os.tmpdir(), 'nera-build-'))
+    try {
+        await renderSite(data, { views, assets, theme }, staging)
+        await syncFolder(staging, dist)
+    } finally {
+        await removeStaging(staging)
+    }
 }
 
 export default run

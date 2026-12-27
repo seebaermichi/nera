@@ -41,12 +41,12 @@ npm install @nera-static/core
 1. **`loadAppData`** — parse `config/app.yaml` into `app`; resolve the presentation folders (and the `theme/` probe) and list `pages/` recursively.
 2. **`getPagesData`** — render each Markdown file with markdown-it, extract frontmatter, and derive `meta.href`/`dirname`/`filename`/`createdAt`. Returns `[{ content, meta }]`.
 3. **`getPluginsData`** — load and apply plugins (see the plugin contract below), threading their `app`/`pagesData` results.
-4. **render** — delete `public/`, write the HTML files (layering theme views under the site's), copy assets (theme first, site second), rewrite root-absolute URLs for `base_path` deploys, and (opt-in) version asset URLs with content hashes for cache busting.
+4. **render** — in a temporary folder, write the HTML files (layering theme views under the site's), copy assets (theme first, site second), rewrite root-absolute URLs for `base_path` deploys, and (opt-in) version asset URLs with content hashes for cache busting. Then bring `public/` in line with the result, file by file: no page is missing while a build runs, an unchanged file is not written again, and a build that fails while rendering leaves `public/` as it was.
 
 Two things that are easy to miss:
 
 - A page is only rendered if its frontmatter defines `layout`. Pages without it are silently skipped.
-- `public/` is deleted on every render, so nothing may be authored there by hand.
+- Every build deletes whatever it did not produce from `public/`, so nothing may be authored there by hand.
 
 ---
 

@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.24.1] - 2026-12-27
+
+### Fixed
+
+-   A build no longer empties `public/` (`folders.dist`) before it writes it. The site is built in a temporary folder and `public/` is then brought in line with it file by file, so an existing page is never missing or half written, and a browser tab open during a build no longer gets stuck on a 404. A build that fails while rendering leaves the previous output as it was. A file whose content did not change is not written again and keeps its timestamp; files the build did not produce are still deleted. The rendered output is the same.
+
+### Deprecated
+
+-   `deleteFolder` from `./render`, which the build no longer uses; it is removed in 5.0. Use `fs.rm(folder, { recursive: true, force: true })`.
+
 ## [4.24.0] - 2026-12-25
 
 ### Added
