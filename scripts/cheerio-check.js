@@ -39,13 +39,10 @@ export async function nextPackages(release, dir) {
 export const CHECK = {
     library: LIBRARY,
     node: '>= 22.19.0',
-    // The Nera repos with a cheerio dependency.
+    // The Nera repos with a cheerio dependency; the two plugins use it in their tests only.
     repos: [
-        'nera-plugin-code-blocks',
         'nera-plugin-consent',
         'nera-plugin-images',
-        'nera-plugin-link-attributes',
-        'nera-plugin-one-page',
         'nera-test-utils',
     ],
     nextPackages,

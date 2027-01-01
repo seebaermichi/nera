@@ -10,9 +10,9 @@ import { assertNode, parseArgs } from '../scripts/downstream/check.js'
 const SCRIPT = path.resolve(import.meta.dirname, '../scripts/cheerio-check.js')
 
 describe('arguments', () => {
-    it('checks all six repos by default, or the named ones once', () => {
+    it('checks all three repos by default, or the named ones once', () => {
         expect(parseArgs([], CHECK)).toEqual({ release: null, repos: CHECK.repos })
-        expect(CHECK.repos).toHaveLength(6)
+        expect(CHECK.repos).toHaveLength(3)
         expect(parseArgs(['--release', '1.3.0', 'nera-test-utils', 'nera-test-utils'], CHECK))
             .toEqual({ release: '1.3.0', repos: ['nera-test-utils'] })
     })
